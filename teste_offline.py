@@ -316,12 +316,51 @@ def t_rug_liquidez(pasta):
 def t_rug_par_desaparece(pasta):
     bot, cfg = comprar_um(pasta)
     MERCADO["pares"][mint_de("BOM")] = []
-    for _ in range(cfg["falhas_sem_dados_max"] - 1):
+    for _ in range(cfg["falhas_sem_dados_max"] + 2):               # faltas seguidas, mas em poucos segundos
         assert bot.ciclo_risco() == 0
+    assert mint_de("BOM") in bot.estado["posicoes"]                # uma falha curta da API nao e perda total
+    avancar(cfg["perda_total_min_seg"] / 60.0)
     assert bot.ciclo_risco() == 1
     v = trades(cfg)[-1]
     assert "perda total" in v["motivo"] and float(v["pnl_pct"]) == -100.0
     assert abs(bot.estado["saldo"] - 94.4740) < 1e-9
+
+
+def t_liquidez_ausente_nao_e_rug(pasta):
+    """E1: a DexScreener devolve o par sem liquidez -> nao vende a -95%; os stops de preco continuam."""
+    bot, cfg = comprar_um(pasta)
+    m = mint_de("BOM")
+    liq_antes = bot.estado["posicoes"][m]["liq_atual"]
+    MERCADO["pares"][m][0]["liquidity"] = {}                     # campo liquidity.usd em falta
+    for _ in range(3):
+        assert bot.ciclo_risco() == 0
+    pos = bot.estado["posicoes"][m]
+    assert pos["liq_atual"] == liq_antes and pos["liq_indisponivel"] == 3
+    mexer("BOM", preco=0.00080)                                    # agora o preco cai mesmo: stop normal
+    assert bot.ciclo_risco() == 1
+    v = trades(cfg)[-1]
+    assert not v["motivo"].startswith("RUG") and float(v["pnl_pct"]) > -40, v
+    MERCADO["pares"][m][0]["liquidity"] = {"usd": 0}               # zero declarado continua a ser rug
+    bot2, cfg2 = comprar_um(pasta)
+    mexer("BOM", liq=0)
+    assert bot2.ciclo_risco() == 1 and trades(cfg2)[-1]["motivo"].startswith("RUG liquidez")
+
+
+def t_par_desaparece_mas_jupiter_cota(pasta):
+    """E4: o par some da DexScreener mas o Jupiter ainda cota -> nao e perda total; o stop usa o Jupiter."""
+    bot, cfg = comprar_um(pasta)
+    m = mint_de("BOM")
+    entrada = bot.estado["posicoes"][m]["preco_entrada"]
+    MERCADO["pares"][m] = []
+    for _ in range(cfg["falhas_sem_dados_max"] + 2):
+        avancar(cfg["perda_total_min_seg"] / 60.0)
+        bot.risco.precos_rapidos[m] = {"preco": entrada, "ts": B.agora()}
+        assert bot.ciclo_risco() == 0
+    assert m in bot.estado["posicoes"]
+    bot.risco.precos_rapidos[m] = {"preco": entrada * 0.5, "ts": B.agora()}
+    assert bot.ciclo_risco() == 1
+    v = trades(cfg)[-1]
+    assert "perda total" not in v["motivo"] and float(v["pnl_pct"]) > -100.0, v
 
 
 def t_tempo_maximo(pasta):

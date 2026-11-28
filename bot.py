@@ -134,7 +134,8 @@ CONFIG = {
     "rug_queda_liquidez_pct": 50,    # fecha se a liquidez cair X% face a liquidez na entrada (rug)
     "rug_liquidez_minima_usd": 3000,  # fecha se a liquidez ficar abaixo deste valor (rug)
     "rug_queda_preco_pct": 50,       # fecha se o preco cair X% entre duas verificacoes seguidas
-    "falhas_sem_dados_max": 6,       # se o par desaparecer X vezes seguidas, assume perda total
+    "falhas_sem_dados_max": 6,       # se o par desaparecer X vezes seguidas, assume perda total...
+    "perda_total_min_seg": 120,      # ...mas so se faltar ha pelo menos X segundos e o Jupiter tambem nao cotar
     "pausa_maxima_min": 5,           # se o bot esteve parado mais do que isto, anula as posicoes e percursos
                                      # interrompidos (em vez de os fechar com um preco de horas depois)
 
@@ -3208,34 +3209,46 @@ class Risco:
             except Exception:
                 pass
 
-    def decidir(self, pos, preco, liq, conditions=None, raw_price=None, raw_liquidity=None):
-        """Devolve o motivo de venda ou None para manter a posicao."""
+    def decidir(self, pos, preco, liq, conditions=None, raw_price=None, raw_liquidity=None,
+                liquidez_disponivel=True):
+        """Devolve o motivo de venda ou None para manter a posicao.
+
+        liquidez_disponivel=False: a fonte nao trouxe a liquidez. As regras de rug por liquidez ficam
+        "unavailable" (nao se vende por um dado em falta); as regras de preco continuam a valer."""
         conditions = [] if conditions is None else conditions
         cfg = self.cfg
         variacao = (preco / pos["preco_entrada"] - 1) * 100.0 if pos["preco_entrada"] > 0 else 0.0
         anterior = num(pos.get("preco_atual"), preco)
         # 1) Rug: a liquidez desapareceu ou o preco caiu a pique
-        if liq < cfg["rug_liquidez_minima_usd"]:
-            self._condition(conditions, "liquidity_minimum", liq, raw_liquidity,
-                            cfg["rug_liquidez_minima_usd"], "triggered", 1)
-            self._mark_remaining(conditions, "liquidity_minimum acionada antes desta regra", cfg)
-            return f"RUG liquidez ${liq:,.0f}"
-        self._condition(conditions, "liquidity_minimum", liq, raw_liquidity,
-                        cfg["rug_liquidez_minima_usd"], "not_triggered", 1)
-        if pos["liq_entrada"] > 0 and liq < pos["liq_entrada"] * (1 - cfg["rug_queda_liquidez_pct"] / 100.0):
-            drop = 100 - liq / pos["liq_entrada"] * 100
-            self._condition(conditions, "liquidity_drop_pct", drop, raw_liquidity,
-                            cfg["rug_queda_liquidez_pct"], "triggered", 2)
-            self._mark_remaining(conditions, "liquidity_drop_pct acionada antes desta regra", cfg)
-            return f"RUG liquidez caiu {100 - liq / pos['liq_entrada'] * 100:.0f}%"
-        if pos["liq_entrada"] > 0:
-            drop = 100 - liq / pos["liq_entrada"] * 100
-            self._condition(conditions, "liquidity_drop_pct", drop, raw_liquidity,
-                            cfg["rug_queda_liquidez_pct"], "not_triggered", 2)
-        else:
+        if not liquidez_disponivel:
+            self._condition(conditions, "liquidity_minimum", None, raw_liquidity,
+                            cfg["rug_liquidez_minima_usd"], "unavailable", 1,
+                            "liquidez ausente na resposta; não tratada como rug")
             self._condition(conditions, "liquidity_drop_pct", None, raw_liquidity,
                             cfg["rug_queda_liquidez_pct"], "unavailable", 2,
-                            "liquidez de entrada não disponível")
+                            "liquidez ausente na resposta; não tratada como rug")
+        else:
+            if liq < cfg["rug_liquidez_minima_usd"]:
+                self._condition(conditions, "liquidity_minimum", liq, raw_liquidity,
+                                cfg["rug_liquidez_minima_usd"], "triggered", 1)
+                self._mark_remaining(conditions, "liquidity_minimum acionada antes desta regra", cfg)
+                return f"RUG liquidez ${liq:,.0f}"
+            self._condition(conditions, "liquidity_minimum", liq, raw_liquidity,
+                            cfg["rug_liquidez_minima_usd"], "not_triggered", 1)
+            if pos["liq_entrada"] > 0 and liq < pos["liq_entrada"] * (1 - cfg["rug_queda_liquidez_pct"] / 100.0):
+                drop = 100 - liq / pos["liq_entrada"] * 100
+                self._condition(conditions, "liquidity_drop_pct", drop, raw_liquidity,
+                                cfg["rug_queda_liquidez_pct"], "triggered", 2)
+                self._mark_remaining(conditions, "liquidity_drop_pct acionada antes desta regra", cfg)
+                return f"RUG liquidez caiu {100 - liq / pos['liq_entrada'] * 100:.0f}%"
+            if pos["liq_entrada"] > 0:
+                drop = 100 - liq / pos["liq_entrada"] * 100
+                self._condition(conditions, "liquidity_drop_pct", drop, raw_liquidity,
+                                cfg["rug_queda_liquidez_pct"], "not_triggered", 2)
+            else:
+                self._condition(conditions, "liquidity_drop_pct", None, raw_liquidity,
+                                cfg["rug_queda_liquidez_pct"], "unavailable", 2,
+                                "liquidez de entrada não disponível")
         if anterior > 0 and preco < anterior * (1 - cfg["rug_queda_preco_pct"] / 100.0):
             drop = (1 - preco / anterior) * 100
             self._condition(conditions, "sudden_price_drop", drop, raw_price,
@@ -3342,23 +3355,44 @@ class Risco:
                     continue
                 if par is None:
                     pos["sem_dados"] = int(num(pos.get("sem_dados"))) + 1
+                    if not num(pos.get("sem_dados_desde")):
+                        pos["sem_dados_desde"] = agora()
+                    ausente_seg = agora() - num(pos.get("sem_dados_desde"))
+                    preco_jup = self._preco_rapido_valido(mint)
                     reason = None
-                    if pos["sem_dados"] >= self.cfg["falhas_sem_dados_max"]:
+                    if (pos["sem_dados"] >= self.cfg["falhas_sem_dados_max"]
+                            and ausente_seg >= num(self.cfg.get("perda_total_min_seg"), 0)
+                            and preco_jup is None):
                         reason = "RUG par desapareceu (perda total)"
                     conditions = self._unavailable_conditions(self.cfg, "nenhum par com preço positivo; regras não avaliadas")
                     missing_condition = next(c for c in conditions if c["condition_name"] == "missing_or_invalid_data")
                     missing_condition.update(observed_value=pos["sem_dados"],
                                              threshold_value=self.cfg["falhas_sem_dados_max"],
                                              result="triggered" if reason else "not_triggered",
-                                             reason=reason or "contador de falhas ainda abaixo do limite")
+                                             reason=reason or ("o par falta na DexScreener mas o Jupiter ainda cota"
+                                                               if preco_jup is not None else
+                                                               "contador de falhas ou tempo ainda abaixo do limite"))
                     self._emit_observation(pos, mint, conditions=conditions, exit_reason=reason,
                                            unavailable_reason="nenhum par com preço utilizável")
                     if reason:
                         self.executor.vender(mint, 0.0, 0.0, reason, perda_total=True)
                         vendas += 1
+                    elif preco_jup is not None:
+                        # O token ainda tem cotacao de venda: os stops continuam a valer com o preco Jupiter
+                        # e a ultima liquidez conhecida (as regras de liquidez ficam indisponiveis).
+                        liq_ref = num(pos.get("liq_atual")) or num(pos.get("liq_entrada"))
+                        motivo_j = self.decidir(pos, preco_jup, liq_ref, [], preco_jup, None,
+                                                liquidez_disponivel=False)
+                        pos["preco_atual"] = preco_jup
+                        pos["fonte_preco"] = "jupiter"
+                        pos["pico"] = max(num(pos.get("pico")), preco_jup)
+                        if motivo_j:
+                            self.executor.vender(mint, preco_jup, liq_ref, motivo_j)
+                            vendas += 1
                     continue
                 if not rapido:
                     pos["sem_dados"] = 0
+                    pos["sem_dados_desde"] = 0
                     pos["preco_ds"] = num(par.get("priceUsd"))
                 raw_price = par.get("priceUsd")
                 fonte_preco = "dexscreener"
@@ -3368,7 +3402,17 @@ class Risco:
                     fonte_preco = "jupiter"
                 raw_liquidity = obter(par, "liquidity", "usd", defeito=None)
                 preco = num(raw_price)
-                liq = num(raw_liquidity)
+                liq_disponivel = self._optional_number(raw_liquidity) is not None
+                if liq_disponivel:
+                    liq = num(raw_liquidity)
+                    pos["liq_indisponivel"] = 0
+                else:
+                    # Dado em falta nao e o mesmo que liquidez zero: fica a ultima liquidez conhecida.
+                    liq = num(pos.get("liq_atual")) or num(pos.get("liq_entrada"))
+                    pos["liq_indisponivel"] = int(num(pos.get("liq_indisponivel"))) + 1
+                    if pos["liq_indisponivel"] == 1:
+                        log.warning("Risco: liquidez indisponivel para %s; uso a ultima conhecida ($%.0f) "
+                                    "e nao trato como rug", pos.get("simbolo"), liq)
                 conditions = []
                 pair_address = par.get("pairAddress")
                 previous_pair = self._last_observed_pair.get(mint, pos.get("par"))
@@ -3380,7 +3424,8 @@ class Risco:
                                    "threshold_value": 1, "result": "triggered" if pair_changed else "not_triggered",
                                    "evaluation_order": 0,
                                    "reason": "observational event only; not a trading trigger"})
-                motivo = self.decidir(pos, preco, liq, conditions, raw_price, raw_liquidity)
+                motivo = self.decidir(pos, preco, liq, conditions, raw_price, raw_liquidity,
+                                      liquidez_disponivel=liq_disponivel)
                 missing_now = (self._optional_number(raw_price) is None or
                                self._optional_number(raw_liquidity) is None or
                                not isinstance(pair_address, str) or not pair_address)
