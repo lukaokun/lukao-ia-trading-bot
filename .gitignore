@@ -141,3 +141,10 @@ Thumbs.db
 
 # Chaves de API locais (ex.: Helius) - nunca publicar
 chaves_locais.json
+chaves_locais.json.bak
+paper_audit.jsonl
+bot.log
+carteiras_candidatas.json
+nuno_bot/
+pedidos_bot/
+Claude outputs/

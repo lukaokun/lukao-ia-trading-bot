@@ -378,7 +378,7 @@ class Handler(BaseHTTPRequestHandler):
             if html is None:
                 return self._enviar(200, PAGINA, "text/html; charset=utf-8")
             return self._enviar(200, html, "text/html; charset=utf-8", csp=(
-                "default-src 'self'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline' "
+                "default-src 'self'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' "
                 "https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https:; "
                 "connect-src 'self'; frame-src https://dexscreener.com; base-uri 'none'; form-action 'none'; "
                 "frame-ancestors 'none'"))
