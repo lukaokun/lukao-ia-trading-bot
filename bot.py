@@ -28,6 +28,18 @@ import csv
 import hashlib
 import io
 import hmac
+try:
+    import agentes_extra as _AGX
+except Exception:
+    _AGX = None
+
+
+def _agentes_extra():
+    try:
+        return list(_AGX.resumo()) if _AGX else []
+    except Exception:
+        return []
+
 import json
 import logging
 import math
@@ -416,8 +428,9 @@ class TelegramDecisoes:
 
     def __init__(self, token, chat, decidir, pendente, avisar=None, post=None, vender=None, posicao_aberta=None,
                  analisar=None, em_fundo=True, acompanhar=None, acompanhados=None, comprar=None,
-                 recuperar=None, pode_recuperar=None, deixar=None, stop=None):
+                 recuperar=None, pode_recuperar=None, deixar=None, stop=None, auto=None):
         self.token = str(token or "").strip()
+        self.auto = auto
         self.chat = str(chat or "").strip()
         self.decidir = decidir      # fn(proposal_id, "aprovar"|"recusar") -> (ok, mensagem)
         self.pendente = pendente    # fn(proposal_id) -> bool
@@ -739,6 +752,15 @@ class TelegramDecisoes:
                 ok, mensagem = False, "erro interno; nada foi alterado"
             self._enviar(("🛑 " + mensagem) if ok else f"Não foi possível: {mensagem}")
             return "stop" if ok else "stop_recusado"
+        if texto and texto.split()[0].lower().split("@")[0] == "/auto" and callable(self.auto):
+            partes = texto.split()
+            try:
+                ok, mensagem = self.auto(partes[1].lower() if len(partes) > 1 else "")
+            except Exception:
+                log.exception("Falha no modo automatico (/auto)")
+                ok, mensagem = False, "erro interno; nada foi alterado"
+            self._enviar(mensagem)
+            return "auto" if ok else "auto_recusado"
         if texto and texto.split()[0].lower().split("@")[0] == "/comprar" and callable(self.comprar):
             mm = MINT_EM_TEXTO.search(texto)
             if not mm:
@@ -2206,6 +2228,9 @@ class ManualApprovalManager:
             self._pending_mints[mint] = proposal_id
             if self._thread is not None and self._thread.is_alive():
                 self._requests.put(proposal_id)
+            _gancho = getattr(self, "auto_hook", None)
+            if _gancho is not None:
+                threading.Timer(1.5, _gancho, (proposal_id,)).start()
             return proposal
 
     def public_pending(self):
@@ -4180,13 +4205,14 @@ class _PedidoWeb(BaseHTTPRequestHandler):
         """Escritas: aprovar/recusar uma proposta Paper JA criada pelo bot; e pedir para ACOMPANHAR um token
         analisado a mao (so laboratorio: segue o preco, nunca compra)."""
         caminho = self.path.split("?", 1)[0]
-        if caminho not in ("/api/proposta/decisao", "/api/acompanhar", "/api/manual"):
+        if caminho not in ("/api/proposta/decisao", "/api/acompanhar", "/api/manual", "/api/auto"):
             self.send_error(404)
             return
         try:
             codigo, resposta = (_decisao_dashboard(self) if caminho == "/api/proposta/decisao"
                                 else _acompanhar_dashboard(self) if caminho == "/api/acompanhar"
-                                else _manual_dashboard(self))
+                                else _auto_dashboard(self) if caminho == "/api/auto"
+                                    else _manual_dashboard(self))
         except Exception:
             log.exception("Falha ao processar decisao do dashboard; nada foi executado")
             codigo, resposta = 500, {"ok": False, "mensagem": "erro interno; nada foi executado"}
@@ -4201,6 +4227,19 @@ class _PedidoWeb(BaseHTTPRequestHandler):
 
     def log_message(self, *args):  # nao enche a consola
         pass
+
+
+def _auto_dashboard(pedido):
+    """Liga/desliga o modo automatico (so Paper) a partir do dashboard local. Mesmas guardas das outras escritas."""
+    dados, erro = _ler_pedido_local(pedido)
+    if erro:
+        return erro
+    ativo = dados.get("ativo")
+    if not isinstance(ativo, bool):
+        return 400, {"ok": False, "mensagem": "pedido invalido"}
+    bot = pedido.server.bot
+    ok, mensagem = bot._auto_comando("on" if ativo else "off")
+    return (200 if ok else 409), {"ok": ok, "mensagem": mensagem, "auto_aprovar": bool(bot._auto_ativo())}
 
 
 DECISAO_ID_RE = re.compile(r"^[0-9a-f]{32}$")
@@ -4557,6 +4596,7 @@ class Bot:
         self.telegram = Telegram()
         self.manual_approvals = ManualApprovalManager(
             ttl_seconds=90, terminal_command_handler=self._comando_emergencia_terminal)
+        self.manual_approvals.auto_hook = self._auto_aprovar
         # Chave secreta por arranque: so a pagina servida por este bot a conhece (protege contra pedidos de outros sites).
         self.dashboard_token = secrets.token_urlsafe(32)
         self._latest_market_pairs = {}
@@ -5320,13 +5360,14 @@ class Bot:
             "stats": {"fechados": st["fechados"], "ganhos": st["ganhos"], "perdas": st["perdas"],
                       "acerto": st["ganhos"] / st["fechados"] * 100 if st["fechados"] else 0.0,
                       "realizado": st["pnl_total"]},
+            "auto_aprovar": bool(getattr(self, "_auto_ativo", lambda: False)()),
             "agentes": [
                 {"nome": "Scanner", "detalhe": self.ultimo_scan},
                 {"nome": "Analista", "detalhe": self.ultima_analise},
                 {"nome": "Executor", "detalhe": f"{len(e['posicoes'])}/{cfg['max_posicoes_abertas']} posições · "
                                                 f"{cfg['tamanho_posicao_pct']}% por compra"},
                 {"nome": "Risco", "detalhe": f"stop {cfg['stop_loss_pct']:.0f}% · " + (f"alvo +{cfg['take_profit_pct']:.0f}%" if cfg["take_profit_pct"] else "sem alvo fixo")},
-            ],
+            ] + _agentes_extra(),
             "historico": [inicial] + [num(v[1]) for v in e["historico"] if isinstance(v, list) and len(v) == 2] + [total],
             "posicoes": posicoes,
             "sinais": list(reversed(e["sinais"][-cfg["max_sinais"]:])),
@@ -6550,6 +6591,44 @@ class Bot:
         gestor = getattr(self, "manual_approvals", None)
         return isinstance(gestor, ManualApprovalManager) and gestor.esta_pendente(proposal_id)
 
+    def _auto_ficheiro(self):
+        return os.path.join(os.path.dirname(os.path.abspath(__file__)), "modo_auto.json")
+
+    def _auto_ativo(self):
+        """Modo automatico (so Paper): True se o interruptor estiver ligado."""
+        try:
+            with open(self._auto_ficheiro(), "r", encoding="utf-8") as f:
+                return bool(json.load(f).get("ativo"))
+        except Exception:
+            return False
+
+    def _auto_comando(self, arg):
+        cfg = self.cfg
+        if cfg.get("mode") != "paper" or cfg.get("live_trading_enabled") is not False:
+            return False, "Modo automatico so existe em Paper; nada foi alterado"
+        if arg in ("", "estado"):
+            return True, "Modo automatico: " + ("LIGADO (todas as compras Paper sao aprovadas)" if self._auto_ativo() else "desligado")
+        if arg not in ("on", "off", "ligar", "desligar"):
+            return False, "Uso: /auto on | /auto off | /auto estado"
+        ativo = arg in ("on", "ligar")
+        try:
+            with open(self._auto_ficheiro(), "w", encoding="utf-8") as f:
+                json.dump({"ativo": ativo, "quando": time.strftime("%Y-%m-%d %H:%M:%S")}, f)
+        except Exception as e:
+            return False, "nao consegui gravar o interruptor: " + str(e)
+        log.info("Modo automatico %s", "LIGADO" if ativo else "desligado")
+        return True, "Modo automatico " + ("LIGADO: as compras Paper passam a ser aprovadas sozinhas" if ativo else "desligado: voltas a aprovar manualmente")
+
+    def _auto_aprovar(self, proposal_id):
+        """Aprova a proposta sozinho, com as MESMAS verificacoes do Telegram (Paper, paragem de emergencia, revalidacao do Executor)."""
+        if not self._auto_ativo():
+            return
+        try:
+            ok, mensagem = self._decisao_telegram(proposal_id, "aprovar")
+            log.info("Modo automatico: proposta %s -> %s (%s)", str(proposal_id)[:8], "aprovada" if ok else "recusada", mensagem)
+        except Exception:
+            log.exception("Falha ao aprovar automaticamente; nada foi executado")
+
     def _decisao_telegram(self, proposal_id, decisao):
         """Mesmas verificacoes do dashboard. Devolve (ok, mensagem). Falha sempre fechada."""
         cfg = self.cfg
@@ -6890,7 +6969,7 @@ class Bot:
                                                     if manual else None,
                                                     pode_recuperar=self._pode_recuperar,
                                                     stop=(lambda m, v: self.pedir_stop(m, v, "telegram"))
-                                                    if manual else None)
+                                                    if manual else None, auto=self._auto_comando)
                 if self.tg_decisoes.ativo:
                     self.tg_decisoes.iniciar()
                 log.info("Botoes Aprovar/Recusar no Telegram: %s", "ligados" if self.tg_decisoes.ativo
