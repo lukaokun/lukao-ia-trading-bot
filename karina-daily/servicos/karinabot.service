@@ -1,0 +1,19 @@
+[Unit]
+Description=Bot de entrada KARINA DAILY (Telegram)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bot
+WorkingDirectory=/home/bot/karinabot
+ExecStart=/home/bot/karinabot/.venv/bin/python /home/bot/karinabot/bot_karina.py
+Restart=always
+RestartSec=10
+MemoryMax=60M
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

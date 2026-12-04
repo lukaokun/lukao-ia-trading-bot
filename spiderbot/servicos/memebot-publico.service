@@ -1,0 +1,11 @@
+[Unit]
+Description=MemeBot pagina publica (so leitura)
+After=network-online.target
+[Service]
+User=bot
+WorkingDirectory=/home/bot/memebot
+ExecStart=/home/bot/memebot/.venv/bin/python /home/bot/memebot/pagina_publica.py --porta 8080
+Restart=always
+RestartSec=10
+[Install]
+WantedBy=multi-user.target

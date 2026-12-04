@@ -148,3 +148,16 @@ carteiras_candidatas.json
 nuno_bot/
 pedidos_bot/
 Claude outputs/
+
+# --- segredos e dados (nunca no GitHub) ---
+chaves_locais*.json
+*.env
+estado*.json
+*.db
+*.db-shm
+*.db-wal
+*.log
+*.jsonl
+*.bak*
+.venv/
+__pycache__/

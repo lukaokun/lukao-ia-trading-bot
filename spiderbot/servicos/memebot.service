@@ -1,0 +1,14 @@
+[Unit]
+Description=MemeBot Paper (tmux)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=forking
+User=bot
+WorkingDirectory=/home/bot/memebot
+ExecStart=/usr/bin/tmux new-session -d -s memebot /home/bot/memebot/correr.sh
+ExecStop=/home/bot/memebot/parar.sh
+Restart=on-failure
+RestartSec=30
+[Install]
+WantedBy=multi-user.target

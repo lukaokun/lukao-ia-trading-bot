@@ -1,0 +1,19 @@
+[Unit]
+Description=MemeBot modo sombra (so leitura, cotacoes reais sem enviar ordens)
+After=network-online.target memebot.service
+
+[Service]
+User=bot
+WorkingDirectory=/home/bot/memebot
+ExecStart=/home/bot/memebot/.venv/bin/python /home/bot/memebot/sombra.py
+Restart=always
+RestartSec=20
+Nice=10
+MemoryMax=60M
+CPUQuota=15%
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

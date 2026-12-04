@@ -1,0 +1,18 @@
+[Unit]
+Description=Bot Clover Tips (Aspira) - entrada no grupo de Telegram
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bot
+WorkingDirectory=/home/bot/aspirabot
+ExecStart=/home/bot/aspirabot/.venv/bin/python /home/bot/aspirabot/bot_aspira.py
+Restart=always
+RestartSec=5
+MemoryMax=60M
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
