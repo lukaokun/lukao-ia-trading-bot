@@ -25,12 +25,12 @@ import requests
 # ═══════════════════════════════════════════════════════════════
 #  CONFIGURAÇÃO — só precisas de mexer aqui
 # ═══════════════════════════════════════════════════════════════
-BOT_TOKEN      = "COLOQUE_AQUI"   # dado pelo @BotFather (nunca o partilhes num chat)
-CHANNEL_ID     = "COLOQUE_AQUI"   # grupo das tips (-100...)  -> escreve /id no grupo
-VIP_GROUP_ID   = "COLOQUE_AQUI"              # grupo VIP (-100...) -> fica "" porque só há o grupo das tips
-ADMIN_GROUP_ID = "COLOQUE_AQUI"   # grupo dos admins    (-100...)  -> onde chegam os prints
-AFFILIATE_LINK = "COLOQUE_AQUI"   # link de afiliado da casa de apostas (https://...)
-LINK_REGISTO   = "COLOQUE_AQUI"              # link para criar conta (deixa "" para usar o AFFILIATE_LINK)
+BOT_TOKEN      = "COLOCA_AQUI"   # dado pelo @BotFather (nunca o partilhes num chat)
+CHANNEL_ID     = "COLOCA_AQUI"   # grupo das tips (-100...)  -> escreve /id no grupo
+VIP_GROUP_ID   = ""              # grupo VIP (-100...) -> fica "" porque só há o grupo das tips
+ADMIN_GROUP_ID = "COLOCA_AQUI"   # grupo dos admins    (-100...)  -> onde chegam os prints
+AFFILIATE_LINK = "COLOCA_AQUI"   # link de afiliado da casa de apostas (https://...)
+LINK_REGISTO   = ""              # link para criar conta (deixa "" para usar o AFFILIATE_LINK)
 
 NOME_CANAL      = "CLOVER TIPS"          # nome da marca nas mensagens
 NOME_INFLUENCER = "Aspira"               # quem «fala» em privado

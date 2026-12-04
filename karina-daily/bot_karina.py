@@ -34,10 +34,10 @@ except Exception:  # sem tzdata: usa a hora do sistema
 # ============================================================
 # CONFIGURAÇÃO — só precisas de mexer aqui
 # ============================================================
-BOT_TOKEN = "COLOQUE_AQUI"        # dado pelo @BotFather
-CHANNEL_ID = "COLOQUE_AQUI"       # grupo KARINA DAILY (-100…)
-ADMIN_GROUP_ID = "COLOQUE_AQUI"   # grupo dos admins, onde chegam os prints (-100…)
-AFFILIATE_LINK = "COLOQUE_AQUI"   # link de afiliado da DBBET
+BOT_TOKEN = "COLOCA_AQUI"        # dado pelo @BotFather
+CHANNEL_ID = "COLOCA_AQUI"       # grupo KARINA DAILY (-100…)
+ADMIN_GROUP_ID = "COLOCA_AQUI"   # grupo dos admins, onde chegam os prints (-100…)
+AFFILIATE_LINK = "COLOCA_AQUI"   # link de afiliado da DBBET
 
 NOME_CANAL = "KARINA DAILY 💅🏻"
 NOME_INFLUENCER = "Karina"
