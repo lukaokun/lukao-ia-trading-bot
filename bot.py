@@ -1403,12 +1403,34 @@ class Analista:
                               campos_ausentes=campos_ausentes, campos_invalidos=campos_invalidos,
                               pontuacao_parcial=pontuacao_parcial)
 
+    def _rugcheck_obter(self, mint):
+        # Se o RugCheck falhar (504, etc.), usa a ultima resposta boa deste token ate 10 min.
+        # Sem resposta guardada recente, falha como antes (analise fica pendente).
+        import time as _t
+        cache = getattr(self, "_rug_cache", None)
+        if cache is None:
+            cache = self._rug_cache = {}
+        try:
+            dados = self.http.get_json(URL_RUGCHECK.format(mint), "rugcheck", tentativas=2)
+        except Exception:
+            c = cache.get(mint)
+            if c is not None and _t.time() - c[0] <= 600:
+                log.warning("RugCheck indisponivel; a usar resposta guardada ha %d s", int(_t.time() - c[0]))
+                return c[1]
+            raise
+        if isinstance(dados, dict):
+            cache[mint] = (_t.time(), dados)
+            if len(cache) > 300:
+                for k in sorted(cache, key=lambda x: cache[x][0])[:100]:
+                    cache.pop(k, None)
+        return dados
+
     def rugcheck(self, mint):
         """Consulta o RugCheck. Devolve None se nao estiver disponivel."""
         if not self.cfg["usar_rugcheck"]:
             return None
         try:
-            dados = self.http.get_json(URL_RUGCHECK.format(mint), "rugcheck", tentativas=2)
+            dados = self._rugcheck_obter(mint)
         except Exception as exc:
             log.warning("RugCheck indisponivel (%s); analise permanece pendente", type(exc).__name__)
             return None
@@ -2029,10 +2051,44 @@ def _fechar_sinal_no_estado(estado, mint, pnl_pct, motivo):
 # ============================================================================
 # AGENTE 3 - EXECUTOR
 # ============================================================================
+# ---- Spider Boost (so Paper): pontuacao minima mais baixa e mais posicoes abertas ----
+FURIA_PONTUACAO = 65
+FURIA_POSICOES = 10
+FURIA_TRAVAO_USD = 10.0
+
+
+def _furia_ficheiro():
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "modo_furia.json")
+
+
+def _furia_ler():
+    try:
+        with open(_furia_ficheiro(), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _furia_ativa():
+    return bool(_furia_ler().get("ativo"))
+
+
+def _furia_gravar(d):
+    tmp = _furia_ficheiro() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(d, f)
+    os.replace(tmp, _furia_ficheiro())
+
+
 def _limite_posicoes(cfg):
     """Posicoes abertas permitidas: o valor da politica Paper (1 a MAX_OPEN_POSITIONS); em duvida, 1."""
     v = cfg.get("max_posicoes_abertas") if isinstance(cfg, dict) else None
-    return v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= MAX_OPEN_POSITIONS else 1
+    base = v if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= MAX_OPEN_POSITIONS else 1
+    if (isinstance(cfg, dict) and cfg.get("mode") == "paper"
+            and cfg.get("live_trading_enabled") is False and _furia_ativa()):
+        return FURIA_POSICOES
+    return base
 
 
 def _decimal_canonico(valor):
@@ -4165,6 +4221,16 @@ class _PedidoWeb(BaseHTTPRequestHandler):
             corpo, tipo = PAGINA_HTML.encode("utf-8"), "text/html; charset=utf-8"
         elif caminho == "/api/estado":
             corpo, tipo = self.server.bot.snapshot.encode("utf-8"), "application/json; charset=utf-8"
+        elif caminho == "/api/sombra":
+            _o = {}
+            _d = os.path.dirname(os.path.abspath(__file__))
+            for _k, _n in (("sombra", "sombra_resumo.json"), ("prontidao", "prontidao.json")):
+                try:
+                    with open(os.path.join(_d, _n), "r", encoding="utf-8") as _f:
+                        _o[_k] = json.loads(_f.read(200000))
+                except (OSError, ValueError):
+                    _o[_k] = None
+            corpo, tipo = json.dumps(_o, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8"
         elif caminho in ("/api/analisar", "/api/acompanhados"):
             try:
                 codigo, resposta = (_analise_dashboard(self) if caminho == "/api/analisar"
@@ -4205,13 +4271,14 @@ class _PedidoWeb(BaseHTTPRequestHandler):
         """Escritas: aprovar/recusar uma proposta Paper JA criada pelo bot; e pedir para ACOMPANHAR um token
         analisado a mao (so laboratorio: segue o preco, nunca compra)."""
         caminho = self.path.split("?", 1)[0]
-        if caminho not in ("/api/proposta/decisao", "/api/acompanhar", "/api/manual", "/api/auto"):
+        if caminho not in ("/api/proposta/decisao", "/api/acompanhar", "/api/manual", "/api/auto", "/api/furia"):
             self.send_error(404)
             return
         try:
             codigo, resposta = (_decisao_dashboard(self) if caminho == "/api/proposta/decisao"
                                 else _acompanhar_dashboard(self) if caminho == "/api/acompanhar"
                                 else _auto_dashboard(self) if caminho == "/api/auto"
+                                else _furia_dashboard(self) if caminho == "/api/furia"
                                     else _manual_dashboard(self))
         except Exception:
             log.exception("Falha ao processar decisao do dashboard; nada foi executado")
@@ -4227,6 +4294,19 @@ class _PedidoWeb(BaseHTTPRequestHandler):
 
     def log_message(self, *args):  # nao enche a consola
         pass
+
+
+def _furia_dashboard(pedido):
+    """Liga/desliga o Spider Boost (so Paper) a partir do dashboard local. Mesmas guardas das outras escritas."""
+    dados, erro = _ler_pedido_local(pedido)
+    if erro:
+        return erro
+    ativo = dados.get("ativo")
+    if not isinstance(ativo, bool):
+        return 400, {"ok": False, "mensagem": "pedido invalido"}
+    bot = pedido.server.bot
+    ok, mensagem = bot._furia_comando("on" if ativo else "off")
+    return (200 if ok else 409), {"ok": ok, "mensagem": mensagem, "furia": bot._furia_estado()}
 
 
 def _auto_dashboard(pedido):
@@ -5321,6 +5401,8 @@ class Bot:
                                         if pos.get("stop_manual_pct") is not None else {})),
                 "stop_manual": pos.get("stop_manual_pct") is not None,
             })
+        self._ultimo_total = total
+        self._furia_sync(total)
         dados = {
             "modo": self.modo, "hora": hora_txt(), "agora": agora(),
             "limite_atualizacao_seg": max(30, 3 * min(cfg["intervalo_risco_seg"], cfg["intervalo_scanner_seg"])),
@@ -5341,7 +5423,7 @@ class Bot:
                 ["Saldo inicial", f"${cfg['saldo_inicial_usd']:.2f}"],
                 ["Pontuação mínima para sinal", f"{cfg['pontuacao_minima']}/100"],
                 ["Tamanho de cada posição", f"{cfg['tamanho_posicao_pct']}% do capital"],
-                ["Máximo de posições abertas", str(cfg["max_posicoes_abertas"])],
+                ["Máximo de posições abertas", str(_limite_posicoes(cfg))],
                 ["Estado das pré-condições de compra", pre_proposta_status],
                 ["Exposição máxima", f"{cfg['exposicao_maxima_pct']}%"],
                 ["Stop loss", f"{cfg['stop_loss_pct']}%"],
@@ -5361,10 +5443,11 @@ class Bot:
                       "acerto": st["ganhos"] / st["fechados"] * 100 if st["fechados"] else 0.0,
                       "realizado": st["pnl_total"]},
             "auto_aprovar": bool(getattr(self, "_auto_ativo", lambda: False)()),
+            "furia": self._furia_estado(),
             "agentes": [
                 {"nome": "Scanner", "detalhe": self.ultimo_scan},
                 {"nome": "Analista", "detalhe": self.ultima_analise},
-                {"nome": "Executor", "detalhe": f"{len(e['posicoes'])}/{cfg['max_posicoes_abertas']} posições · "
+                {"nome": "Executor", "detalhe": f"{len(e['posicoes'])}/{_limite_posicoes(cfg)} posições · "
                                                 f"{cfg['tamanho_posicao_pct']}% por compra"},
                 {"nome": "Risco", "detalhe": f"stop {cfg['stop_loss_pct']:.0f}% · " + (f"alvo +{cfg['take_profit_pct']:.0f}%" if cfg["take_profit_pct"] else "sem alvo fixo")},
             ] + _agentes_extra(),
@@ -5398,7 +5481,7 @@ class Bot:
                 "reason": self.estado.get("emergency_stop", {}).get("reason"),
                 "terminal_control_only": True,
             },
-            "minimo": cfg["pontuacao_minima"], "max_pos": cfg["max_posicoes_abertas"],
+            "minimo": cfg["pontuacao_minima"], "max_pos": _limite_posicoes(cfg),
         }
         if cfg.get("limites_operacionais_ativos"):
             fx = self._taxa_bce_info()
@@ -6590,6 +6673,82 @@ class Bot:
     def _proposta_pendente(self, proposal_id):
         gestor = getattr(self, "manual_approvals", None)
         return isinstance(gestor, ManualApprovalManager) and gestor.esta_pendente(proposal_id)
+
+    def _furia_sync(self, total=None):
+        """Spider Boost (so Paper): aplica a pontuacao minima da furia e o travao de perda."""
+        try:
+            cfg = self.cfg
+            if not hasattr(self, "_pm_normal"):
+                self._pm_normal = cfg.get("pontuacao_minima")
+            d = _furia_ler()
+            ativo = bool(d.get("ativo"))
+            if ativo and (cfg.get("mode") != "paper" or cfg.get("live_trading_enabled") is not False):
+                self._furia_desligar("fora do modo Paper")
+                ativo = False
+            if ativo and total is not None:
+                ini = d.get("saldo_ini")
+                if isinstance(ini, (int, float)) and float(total) <= float(ini) - FURIA_TRAVAO_USD:
+                    self._furia_desligar("travao: perda de %.2f USD desde que ligou" % (float(ini) - float(total)))
+                    ativo = False
+            if self._pm_normal is not None:
+                cfg["pontuacao_minima"] = FURIA_PONTUACAO if ativo else self._pm_normal
+        except Exception:
+            log.exception("Falha no Spider Boost")
+
+    def _furia_desligar(self, motivo):
+        d = _furia_ler()
+        agora_txt = time.strftime("%Y-%m-%d %H:%M:%S")
+        iv = d.get("intervalos") if isinstance(d.get("intervalos"), list) else []
+        if d.get("ativo") and d.get("desde"):
+            iv.append([d.get("desde"), agora_txt])
+        _furia_gravar({"ativo": False, "desde": None, "saldo_ini": None,
+                       "intervalos": iv[-50:], "motivo_off": motivo, "quando": agora_txt})
+        try:
+            self.telegram.enviar("[PAPER] Spider Boost desligado: " + motivo)
+        except Exception:
+            pass
+
+    def _furia_estado(self):
+        d = _furia_ler()
+        return {"ativo": bool(d.get("ativo")), "desde": d.get("desde"), "saldo_ini": d.get("saldo_ini"),
+                "intervalos": d.get("intervalos") if isinstance(d.get("intervalos"), list) else [],
+                "pontuacao_minima": FURIA_PONTUACAO, "max_posicoes": FURIA_POSICOES,
+                "travao_usd": FURIA_TRAVAO_USD, "motivo_off": d.get("motivo_off")}
+
+    def _furia_comando(self, arg):
+        """Liga/desliga o Spider Boost (so Paper). Devolve (ok, mensagem)."""
+        arg = (arg or "estado").strip().lower()
+        cfg = self.cfg
+        d = _furia_ler()
+        if arg in ("estado", "status"):
+            return True, "Spider Boost: %s (pontuacao %d, ate %d posicoes, travao %.0f USD)" % (
+                "LIGADO" if d.get("ativo") else "desligado", FURIA_PONTUACAO, FURIA_POSICOES, FURIA_TRAVAO_USD)
+        if arg == "off":
+            if d.get("ativo"):
+                self._furia_desligar("desligado manualmente")
+            self._furia_sync(None)
+            return True, "Spider Boost desligado."
+        if arg == "on":
+            if cfg.get("mode") != "paper" or cfg.get("live_trading_enabled") is not False:
+                return False, "O Spider Boost so funciona em Paper."
+            if d.get("ativo"):
+                return True, "Spider Boost ja estava ligado."
+            total = getattr(self, "_ultimo_total", None)
+            if not isinstance(total, (int, float)):
+                return False, "Estado ainda a carregar; tenta daqui a uns segundos."
+            iv = d.get("intervalos") if isinstance(d.get("intervalos"), list) else []
+            agora_txt = time.strftime("%Y-%m-%d %H:%M:%S")
+            _furia_gravar({"ativo": True, "desde": agora_txt, "saldo_ini": float(total),
+                           "intervalos": iv[-50:], "motivo_off": None, "quando": agora_txt})
+            self._furia_sync(None)
+            try:
+                self.telegram.enviar("[PAPER] Spider Boost LIGADO: pontuacao minima %d, ate %d posicoes, travao de %.0f USD." % (
+                    FURIA_PONTUACAO, FURIA_POSICOES, FURIA_TRAVAO_USD))
+            except Exception:
+                pass
+            return True, "Spider Boost LIGADO (pontuacao %d, ate %d posicoes, travao %.0f USD)." % (
+                FURIA_PONTUACAO, FURIA_POSICOES, FURIA_TRAVAO_USD)
+        return False, "Uso: on | off | estado"
 
     def _auto_ficheiro(self):
         return os.path.join(os.path.dirname(os.path.abspath(__file__)), "modo_auto.json")

@@ -603,12 +603,45 @@ class PaperOperationStore:
     def recover(self, in_memory_state=None):
         try:
             with state_access_lock(self.state_path):
-                return self._recover_locked(in_memory_state)
+                return self._recover_cacheado(in_memory_state)
         except Exception as exc:
             self.error = str(exc)
             if isinstance(exc, PaperOperationError):
                 raise
             raise PaperOperationError(self.error) from exc
+
+    def _recover_cacheado(self, in_memory_state=None):
+        # Otimizacao de CPU: a auditoria completa le e verifica todos os ficheiros de
+        # operacoes (muito pesada) e corria a cada gravacao. Se a pasta nao mudou desde a
+        # ultima recuperacao bem sucedida (sem pendentes) e passaram menos de 120 s,
+        # nao repete a auditoria completa. Qualquer alteracao na pasta forca-a.
+        import time as _t
+
+        def _fp():
+            try:
+                with os.scandir(self.directory) as it:
+                    itens = []
+                    for e in it:
+                        st = e.stat()
+                        itens.append((e.name, st.st_mtime_ns, st.st_size))
+                return hash(tuple(sorted(itens)))
+            except OSError:
+                return None
+
+        fp = _fp()
+        c = getattr(self, "_rec_cache", None)
+        if (in_memory_state is not None and fp is not None and c is not None
+                and c[0] == fp and _t.monotonic() - c[1] < 120 and not self.error):
+            in_memory_state.setdefault("paper_state_revision", 0)
+            in_memory_state.setdefault("paper_ops_applied", [])
+            return in_memory_state
+        try:
+            r = self._recover_locked(in_memory_state)
+        except Exception:
+            self._rec_cache = None
+            raise
+        self._rec_cache = (_fp(), _t.monotonic())
+        return r
 
     def _recover_locked(self, in_memory_state=None):
         """Validate completed operations, then complete only safe pending intents."""

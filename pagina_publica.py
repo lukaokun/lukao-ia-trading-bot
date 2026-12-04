@@ -45,7 +45,7 @@ INJECAO_HEAD = """<script>window.MEMEBOT_SO_LEITURA=true</script>
 background:rgba(4,16,17,.88);border:1px solid rgba(247,165,49,.45);color:#ffd9a3;font:600 11px ui-monospace,Consolas,monospace;
 letter-spacing:.6px;backdrop-filter:blur(8px);white-space:nowrap;max-width:calc(100% - 24px);overflow:hidden;text-overflow:ellipsis}</style>
 """
-INJECAO_BODY = ('<div class="so-leitura" role="note">MODO DE VISUALIZACAO · SIMULACAO (PAPER), SEM DINHEIRO REAL'
+INJECAO_BODY = ('<div class="so-leitura" role="note">MODO DE VISUALIZACAO'
                 ' · <a href="/resultados" style="color:#22e0c8">resultados</a></div>')
 _lock = threading.Lock()
 _cache = {"t": 0.0, "dados": None}
@@ -160,6 +160,7 @@ def estado_publico():
     """Estado do bot sem as propostas (ninguem de fora ve nem decide propostas)."""
     with _lock:
         if _cache_bot["estado"] is None or time.time() - _cache_bot["t"] > 2:
+            ini = time.time()
             try:
                 d = json.loads(_get_bot("/api/estado").decode("utf-8"))
                 for campo in CAMPOS_REMOVIDOS:
@@ -169,10 +170,24 @@ def estado_publico():
                     d["acoes"] = [a for a in d["acoes"] if "APPROVAL_AUDIT" not in str(a) and "propos" not in str(a).lower()]
                 d["propostas_paper"] = []
                 d["so_leitura"] = True
+                agora_o = time.time()
+                for campo, (val, ate) in list(_OVR.items()):
+                    if agora_o > ate:
+                        _OVR.pop(campo, None)
+                        continue
+                    atual = (d.get("furia") or {}).get("ativo") if campo == "furia" else d.get(campo)
+                    if bool(atual) == val:
+                        _OVR.pop(campo, None)
+                        continue
+                    if campo == "furia":
+                        if isinstance(d.get("furia"), dict):
+                            d["furia"]["ativo"] = val
+                    else:
+                        d[campo] = val
                 _cache_bot["estado"] = json.dumps(d, ensure_ascii=False)
             except Exception:
                 _cache_bot["estado"] = None
-            _cache_bot["t"] = time.time()
+            _cache_bot["t"] = 0 if _cache_bot.get("inval", 0) > ini else time.time()
         return _cache_bot["estado"]
 
 
@@ -201,7 +216,7 @@ PAGINA = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#041011">
-<title>SpiderBot · Resultados (simulação)</title>
+<title>SpiderBot · Resultados</title>
 <style>
 :root{--bg:#041011;--bg2:#071a1c;--lin:rgba(94,234,212,.14);--txt:#e8f1f0;--txt2:#b9cfcc;--mut:#7f9896;--tq:#22e0c8;--vd:#2ee6a8;--vm:#ff6b6b;--ou:#f7a531;
 --mono:ui-monospace,"JetBrains Mono",Consolas,monospace}
@@ -242,10 +257,10 @@ header .sub{margin-top:8px;letter-spacing:3px}
 <body>
 <div class="w">
 <header>
- <div><h1 class="nome">SpiderBot</h1><div class="sub">Resultados · Solana · meme coins · Paper Trading</div></div>
+ <div><h1 class="nome">SpiderBot</h1><div class="sub">Resultados · Solana · meme coins</div></div>
  <span class="est" id="est"><i></i><span id="est-t">a ligar…</span></span>
 </header>
-<div class="aviso"><b>Simulação (Paper Trading).</b> Nenhuma operação usa dinheiro real. Os resultados são simulados com preços reais do mercado e custos estimados, e não garantem resultados futuros. Isto não é aconselhamento financeiro.</div>
+<div class="aviso">Isto não é aconselhamento financeiro.</div>
 <div class="grid">
  <div class="card big"><div class="k">Valor total da carteira</div><div class="v" id="total">—</div><div id="pnl" class="sub" style="margin-top:6px">—</div></div>
  <div class="card"><div class="k">Operações fechadas</div><div class="v" id="fech">—</div></div>
@@ -348,6 +363,11 @@ class Servidor(ThreadingHTTPServer):
         super().handle_error(request, client_address)
 
 
+_FALHAS = []
+_TOK = {}
+_OVR = {}
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "MemeBotPublico/1.0"
     sys_version = ""
@@ -400,6 +420,15 @@ class Handler(BaseHTTPRequestHandler):
             if d is None:
                 return self._enviar(503, '{"erro":"sem dados"}', "application/json")
             return self._enviar(200, json.dumps(d, ensure_ascii=False), "application/json; charset=utf-8")
+        if caminho == "/api/sombra":
+            out = {}
+            for chave, nome in (("sombra", "sombra_resumo.json"), ("prontidao", "prontidao.json")):
+                try:
+                    with open(os.path.join(self.pasta, nome), "r", encoding="utf-8") as f:
+                        out[chave] = json.loads(f.read(200_000))
+                except (OSError, ValueError):
+                    out[chave] = None
+            return self._enviar(200, json.dumps(out, ensure_ascii=False), "application/json; charset=utf-8")
         if caminho == "/saude":
             return self._enviar(200, "ok", "text/plain; charset=utf-8")
         return self._enviar(404, "nao encontrado", "text/plain; charset=utf-8")
@@ -407,7 +436,78 @@ class Handler(BaseHTTPRequestHandler):
     do_HEAD = do_GET
 
     def do_POST(self):
-        self._enviar(405, "so leitura", "text/plain; charset=utf-8")
+        caminho = self.path.split("?", 1)[0]
+        if caminho not in ("/api/auto", "/api/furia"):
+            return self._enviar(405, "so leitura", "text/plain; charset=utf-8")
+        import hashlib
+        import hmac
+        import re
+        import time
+        import urllib.error
+        import urllib.request
+        tipo_json = "application/json; charset=utf-8"
+
+        def resp(cod, obj):
+            return self._enviar(cod, json.dumps(obj, ensure_ascii=False), tipo_json)
+
+        agora = time.time()
+        _FALHAS[:] = [t for t in _FALHAS if agora - t < 600]
+        if len(_FALHAS) >= 5:
+            return resp(429, {"ok": False, "mensagem": "demasiadas tentativas; tenta daqui a 10 minutos"})
+        try:
+            n = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            n = 0
+        if n <= 0 or n > 256:
+            return resp(400, {"ok": False, "mensagem": "pedido invalido"})
+        corpo = self.rfile.read(n)
+        try:
+            with open(os.path.join(self.pasta, ".acesso_painel"), "r", encoding="utf-8") as f:
+                guardado = f.read().strip()
+        except OSError:
+            guardado = ""
+        if not guardado:
+            return resp(503, {"ok": False, "mensagem": "acesso remoto nao configurado"})
+        chave = re.sub(r"[^a-z0-9]", "", self.headers.get("X-Chave", "").lower())
+        if not hmac.compare_digest(hashlib.sha256(chave.encode()).hexdigest(), guardado):
+            _FALHAS.append(agora)
+            return resp(403, {"ok": False, "mensagem": "chave incorreta"})
+        try:
+            d = json.loads(corpo.decode("utf-8"))
+        except ValueError:
+            d = None
+        if not isinstance(d, dict) or set(d) != {"ativo"} or not isinstance(d["ativo"], bool):
+            return resp(400, {"ok": False, "mensagem": "pedido invalido"})
+        cod, saida = 502, b'{"ok": false, "mensagem": "bot indisponivel"}'
+        try:
+            for tentativa in (0, 1):
+                tok = _TOK.get("v")
+                if not tok or tentativa == 1:
+                    pag = urllib.request.urlopen(BOT_URL + "/", timeout=6).read().decode("utf-8", "replace")
+                    m = re.search(r"TOKEN='([A-Za-z0-9_-]{20,80})'", pag)
+                    if not m:
+                        return resp(502, {"ok": False, "mensagem": "bot sem sessao disponivel"})
+                    tok = _TOK["v"] = m.group(1)
+                req = urllib.request.Request(
+                    BOT_URL + caminho,
+                    data=json.dumps({"ativo": d["ativo"]}).encode("utf-8"),
+                    method="POST",
+                    headers={"Content-Type": "application/json", "X-MemeBot-Token": tok, "Origin": BOT_URL},
+                )
+                try:
+                    r = urllib.request.urlopen(req, timeout=8)
+                    cod, saida = r.status, r.read()
+                except urllib.error.HTTPError as e:
+                    cod, saida = e.code, e.read()
+                if cod != 403:
+                    break
+        except Exception:
+            return resp(502, {"ok": False, "mensagem": "bot indisponivel"})
+        if cod == 200:
+            _OVR["furia" if caminho == "/api/furia" else "auto_aprovar"] = (d["ativo"], time.time() + 120)
+            _cache_bot["inval"] = time.time()
+            _cache_bot["t"] = 0
+        return self._enviar(cod, saida.decode("utf-8", "replace"), tipo_json)
 
     do_PUT = do_DELETE = do_PATCH = do_POST
 
