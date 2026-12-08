@@ -1,0 +1,35 @@
+# Alternativa ao Droplet. O disco do App Platform não guarda o estado entre deploys.
+# O caminho recomendado é o Droplet com docker compose (volume persistente).
+name: spiderbot
+region: nyc
+services:
+  - name: spiderbot
+    dockerfile_path: Dockerfile
+    github:
+      repo: lukaokun/lukao-ia-trading-bot
+      branch: main
+      deploy_on_push: true
+    http_port: 8080
+    instance_size_slug: apps-s-1vcpu-0.5gb
+    instance_count: 1
+    health_check:
+      http_path: /health
+      initial_delay_seconds: 15
+      period_seconds: 30
+      timeout_seconds: 3
+    envs:
+      - key: SPIDERBOT_MODE
+        value: paper
+        scope: RUN_TIME
+      - key: SPIDERBOT_LIVE_TRADING
+        value: "false"
+        scope: RUN_TIME
+      - key: SPIDERBOT_HOST
+        value: 0.0.0.0
+        scope: RUN_TIME
+      - key: SPIDERBOT_DATA_DIR
+        value: /data
+        scope: RUN_TIME
+      - key: SPIDERBOT_DASHBOARD_PASSWORD
+        type: SECRET
+        scope: RUN_TIME

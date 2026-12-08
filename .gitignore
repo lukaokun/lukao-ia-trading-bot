@@ -138,6 +138,14 @@ Thumbs.db
 !/config_operacoes.example.json
 !/wallet_watchlist.example.json
 !/historico_exemplo.csv
+!/docker-compose.yml
+!/spiderbot/engine/config.example.json
+!/.do/app.yaml
+!/env.example
+
+# Estado local do motor novo
+.runtime/
+spiderbot/.runtime/
 
 # Chaves de API locais (ex.: Helius) - nunca publicar
 chaves_locais.json
