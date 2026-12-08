@@ -1,95 +1,177 @@
-# SpiderBot (MemeBot v12) — Paper Trading de meme coins na Solana
+# SpiderBot
 
-> **Só simulação.** Este bot não usa dinheiro real, não tem carteiras reais, não assina nem envia
-> transações e não guarda chaves privadas ou seed phrases. Os resultados são simulados com preços reais
-> do mercado e custos estimados, e não garantem resultados futuros. Não é aconselhamento financeiro.
+Simulação de memecoins na Solana. O motor novo (`python -m engine`) varre a DexScreener, pontua o token, dimensiona a ordem e acompanha stop, alvo e drawdown. **Por padrão é paper: não envia transação e não lê chave de carteira.**
 
-## O que faz
+Isto não é recomendação de investimento. Memecoin pode ir a zero. Resultado passado, inclusive o backtest desta pasta, não estima ganho futuro.
 
-1. **Scanner** — procura tokens novos na Solana (DexScreener e GeckoTerminal).
-2. **Analista** — dá uma pontuação de 0 a 100 (liquidez, market cap/liquidez, idade, volume, pressão
-   compradora, momento, acumulação e RugCheck) e aprova ou recusa.
-3. **Executor** — com a tua **confirmação manual** (Telegram ou dashboard privado, 90 s), simula a compra
-   com slippage, impacto e taxas. A cotação Jupiter é usada como referência.
-4. **Risco** — vigia as posições e vende em Paper no stop-loss, alvo, trailing stop, tempo máximo ou
-   sinal de rug.
-5. **Laboratório** (`python bot.py --analisar`) — testa regras nos percursos reais gravados, com grupo
-   de controlo, prova dos nove e hipóteses congeladas, antes de qualquer mudança de estratégia.
+O bot antigo continua em `bot.py` (dashboard grande, Jupiter, laboratório). Não rode os dois no mesmo Droplet: o antigo é justamente o que pesa. A análise está em [`docs/ANALYSIS.md`](../docs/ANALYSIS.md).
 
-Também permite analisar, acompanhar, comprar e vender à mão tokens escolhidos por ti (sempre em Paper):
-valor de 1 a 5 € por compra, stop-loss editável enquanto a posição está aberta e venda de 10/25/50/75%.
-As decisões manuais ficam separadas das estatísticas da estratégia.
+## O que você precisa
 
-## O que NÃO faz
+- Python 3.11 ou mais novo. O motor novo **não instala pacote pip**.
+- Para o Droplet: Docker e a conta da DigitalOcean que você já tem.
 
-- Não negoceia com dinheiro real (`mode=paper` e `live_trading_enabled=false`, verificados no arranque
-  e antes de cada compra).
-- Não compra sem confirmação manual.
-- Não faz compras parciais: o saldo tem de cobrir a ordem completa.
+## Rodar o painel nesta máquina
 
-## Limites de segurança
-
-| Limite | Valor |
-|---|---|
-| Valor por operação | máximo 5 EUR (taxa BCE bloqueada na sessão) |
-| Posições abertas | configurável de 1 a 5 (`config_operacoes.json`) |
-| Slippage | máximo aprovado em `config_operacoes.json` |
-| Paragem de emergência | bloqueia novas propostas e compras |
-
-## Instalar e correr (Paper)
-
-Requer Python 3.10 ou superior.
+Na pasta `spiderbot`:
 
 ```bash
-pip install -r requirements.txt
-cp config_operacoes.example.json config_operacoes.json   # rever os valores antes de arrancar
-python bot.py              # arranca em Paper
-python bot.py --analisar   # relatório do laboratório (só leitura)
+cd spiderbot
+export SPIDERBOT_DASHBOARD_PASSWORD='uma-senha-longa'
+python3 -m engine
 ```
 
-- Dashboard privado: `http://127.0.0.1:8000`. Abre só na própria máquina; para o ver de outro
-  computador usa um túnel SSH. **Nunca** o abras à internet.
-- Página pública (só leitura, sem botões): `pagina_publica.py`.
-- Telegram (opcional): as chaves ficam em variáveis de ambiente ou ficheiros locais ignorados pelo Git.
-  Nunca as coloques no código nem no repositório.
-- Corre **uma só instância** de cada vez com o mesmo `estado.json`.
+Abra [http://127.0.0.1:8080](http://127.0.0.1:8080). A saúde (sem senha) é [http://127.0.0.1:8080/health](http://127.0.0.1:8080/health).
+
+O processo escuta só em `127.0.0.1`. Para ver do iPhone na mesma rede, use um túnel ou, se aceitar o risco da rede local:
+
+```bash
+export SPIDERBOT_HOST=0.0.0.0
+export SPIDERBOT_DASHBOARD_PASSWORD='uma-senha-longa'
+python3 -m engine
+```
+
+Sem a senha, o painel não abre fora de localhost e, mesmo em localhost, a API do painel responde 503 até a variável existir. O estado fica em `.runtime/` (saldo, posições, curva). Não commite essa pasta.
+
+No painel, em português: preço com marcas de compra e venda, curva de capital, posições, sinais, operações, drawdown, trava de emergência, pausa e backtest da amostra. O gráfico chega por WebSocket. Se o celular perder o socket, a página passa a consultar a cada 5 segundos, não em loop apertado.
+
+## Configuração
+
+A senha **só** vem do ambiente, nunca de arquivo:
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `SPIDERBOT_DASHBOARD_PASSWORD` | vazio | Senha do painel. Obrigatória se o host não for localhost. |
+| `SPIDERBOT_MODE` | `paper` | Qualquer outro valor impede a subida. |
+| `SPIDERBOT_LIVE_TRADING` | `false` | `true` impede a subida. |
+| `SPIDERBOT_HOST` | `127.0.0.1` | `0.0.0.0` no Docker. |
+| `SPIDERBOT_PORT` | `8080` | Porta HTTP. |
+| `SPIDERBOT_DATA_DIR` | `.runtime` | Estado. No Docker, `/data`. |
+| `SPIDERBOT_INITIAL_CASH` | `100` | Capital paper inicial, em US$. |
+| `SPIDERBOT_SCAN_INTERVAL` | `45` | Segundos entre varreduras. Mínimo 15. |
+| `SPIDERBOT_MAX_POSITION_USD` | `5` | Teto de cada ordem. |
+| `SPIDERBOT_MAX_POSITIONS` | `2` | Posições abertas, de 1 a 3. |
+| `SPIDERBOT_MAX_DRAWDOWN_PCT` | `20` | Trava e fecha o paper se o capital cair isso a partir do pico. |
+| `SPIDERBOT_STOP_LOSS_PCT` | `12` | Stop, em % abaixo do preço de entrada. |
+| `SPIDERBOT_TAKE_PROFIT_PCT` | `35` | Alvo. |
+| `SPIDERBOT_COOKIE_SECURE` | `0` | Use `1` atrás de HTTPS. |
+| `SPIDERBOT_CONFIG` | vazio | JSON opcional. Não coloque senha nele. |
+
+O exemplo versionado é `engine/config.example.json`. Copie se quiser ajustar filtro e risco:
+
+```bash
+cp engine/config.example.json engine/config.json
+export SPIDERBOT_CONFIG="$PWD/engine/config.json"
+```
+
+`config.json` local não deve ir para o Git.
+
+## Backtest
+
+Sem rede, com a amostra sintética (dois tokens inventados):
+
+```bash
+cd spiderbot
+python3 -m engine backtest
+```
+
+Nesta máquina, essa amostra fechou 2 operações, taxa de acerto 50%, PnL líquido 0,627457 US$ sobre 100 US$, drawdown máximo 0,4906% e Sharpe anualizado 98,7711. O Sharpe alto é artefato de uma série de poucos minutos (barras de 300 s). Não use esse número para operar. O detalhe está na análise.
+
+CSV, se você tiver barras exportadas (colunas obrigatórias `timestamp`, `mint`, `price_usd`; as demais estão no exemplo de config e no código de `engine/backtest.py`):
+
+```bash
+python3 -m engine backtest --csv caminho.csv
+```
+
+O botão **Rodar backtest** no painel usa a mesma amostra sintética, não o seu CSV.
+
+## Paper
+
+`python3 -m engine` já é paper. Ele compra e vende só na simulação, com taxa e slippage, usando preço público da DexScreener. Pausar para a varredura e deixa o risco cuidar de posição aberta. A trava de emergência fecha as posições de paper e bloqueia entrada nova até **Rearmar**.
+
+Não há confirmação clique a clique como no bot antigo: o teto por ordem, o número de posições, o impacto na liquidez e a trava de drawdown substituem isso. O capital padrão por ordem é no máximo 5 US$.
+
+## Ir ao vivo
+
+Não vá. Este processo recusa `SPIDERBOT_MODE=live` e `SPIDERBOT_LIVE_TRADING=true` e termina com código 2. Não há adaptador de carteira, não há assinatura e não há envio de transação. Um modo real, se um dia existir, teria de ser outro componente, revisado, e nunca o padrão.
 
 ## Testes
 
 ```bash
-python teste_offline.py
-python -m unittest discover -p "teste_*.py"
+python3 -m unittest discover -s spiderbot -p "teste_engine.py" -v
 ```
 
-## Ficheiros principais
+São 28 testes, sem rede: risco, estratégia, backtest, HTTP com retentativa, painel com senha e `/health` aberto. Os `teste_*.py` antigos cobrem o `bot.py` e pedem `requests`.
 
-| Ficheiro | Para quê |
-|---|---|
-| `bot.py` | bot (scanner, analista, executor, risco, Telegram, dashboard) |
-| `laboratorio.py` | laboratório (`--analisar`): só leitura, separado do `bot.py` a 21/11/2026 |
-| `paper_trading_limits.py` | política Paper: limites, taxa BCE, validações |
-| `paper_operations.py`, `paper_audit_log.py` | diário de operações e auditoria Paper |
-| `pagina_publica.py` | página pública só de leitura |
-| `assets/dashboard_neural.html` | dashboard privado |
-| `observacao_extra.py`, `early_accumulation.py`, `preco_rapido.py` | dados extra (holders, carteiras, Jupiter) |
-| `smart_*.py`, `wallet_*.py` | módulos de observação de carteiras (consultivos; não decidem compras) |
+## DigitalOcean — o que eu recomendo
 
-## Mais informação
+Use um **Droplet Basic de 512 MiB (1 vCPU, US$ 4/mês)**. É mais barato que o menor container do App Platform (512 MiB, US$ 5/mês em `apps-s-1vcpu-0.5gb`) e o disco do Droplet guarda o estado. No App Platform o disco some quando o app é recriado, então saldo e operações de paper se perdem.
 
-- `LEIA-ME.md` — registo detalhado de alterações e funcionalidades.
-- `REQUISITOS_OPERACAO_MANUAL.md` — requisitos de segurança da confirmação manual.
-- `AUDITORIA_FASE1.md`, `AUDITORIA_INTEGRACAO_V7.md` — auditorias.
+O processo medido ficou em cerca de 29 MB de RAM e bem abaixo de 1% de CPU fora da varredura. Cabe em 512 MiB **se o bot antigo estiver desligado**. O script cria 1 GB de swap quando a máquina tem menos de 1 GB de RAM. Se você for colocar Caddy e outras coisas no mesmo Droplet, o de 1 GiB (US$ 6/mês) sobra mais folga. Não deixe o MemeBot antigo rodando junto.
 
-## Acrescentar um tema ao dashboard
+Preços conferidos na tabela pública da DigitalOcean (Droplets Basic e App Platform, planos vigentes). Confira na hora de criar, porque a tabela muda.
 
-Tudo fica em `assets/dashboard_neural.html`. Um tema novo (ex.: `meutema`) precisa de 4 coisas:
+### Conta, Droplet e variáveis
 
-1. **Bloco de cores** (no `<style>`, junto dos outros `html[data-tema="..."]`): copia o bloco de um tema existente
-   (ex.: `carmesim`) e troca as cores. Sem este bloco, os painéis ficam com as cores do Neural.
-2. **Nome no menu**: em `TEMAS_NOMES` acrescenta `"meutema": "Nome que aparece"`.
-3. **Cores dos gráficos**: em `TEMAS_MAPA` acrescenta `"meutema": { ... }` com as mesmas chaves dos outros temas
-   (as cores do Neural à esquerda, as do teu tema à direita).
-4. **Fundo ao abrir a página**: no primeiro `<script>`, em `bgs`, acrescenta `meutema:"#corDeFundo"`.
+1. Entre na conta DigitalOcean que você já tem.
+2. Crie um Droplet **Ubuntu**, plano Basic **512 MiB / 1 vCPU**. Anote o IP.
+3. No painel da DigitalOcean, um Cloud Firewall é o caminho simples: libere SSH (22) e TCP 8080. Se for usar HTTPS, libere 80 e 443 e **não** deixe 8080 aberto para a internet.
+4. No seu computador: `ssh root@SEU_IP`
+5. Instale o Git se precisar e clone este repositório, por exemplo em `/opt/spiderbot`.
+6. Copie o ambiente e **troque a senha**:
 
-Opcional: CSS só deste tema com `html[data-tema="meutema"] ...` (fundo, brilhos, animações).
-Para instalar no servidor basta copiar o ficheiro para `assets/` (não é preciso reiniciar o bot).
+```bash
+cd /opt/spiderbot
+cp env.example .env
+chmod 600 .env
+nano .env
+```
+
+No `.env` do Droplet:
+
+- `SPIDERBOT_DASHBOARD_PASSWORD` — senha longa, a que você digita no iPhone.
+- `SPIDERBOT_MODE=paper`
+- `SPIDERBOT_LIVE_TRADING=false`
+- `SPIDERBOT_HOST=0.0.0.0` (o Compose já força isso)
+- `SPIDERBOT_DATA_DIR=/data`
+- `SPIDERBOT_PUBLISH=8080` enquanto não houver domínio.
+
+7. Suba:
+
+```bash
+sudo bash deploy/setup-droplet.sh
+```
+
+O script instala Docker, liga o serviço no boot, cria swap se a RAM for baixa, desliga os units antigos `memebot`, `memebot-publico` e `memebot-sombra` se existirem, e faz `docker compose up -d --build`. O container reinicia sozinho (`unless-stopped`) e o volume `spiderbot-data` guarda `/data`.
+
+8. No iPhone: `http://SEU_IP:8080`, entre com a senha. Confira `http://SEU_IP:8080/health`.
+
+HTTP com senha atravessa a rede sem cifrar. Para o dia a dia no celular, use HTTPS.
+
+### HTTPS com Caddy (opcional)
+
+Aponte um domínio para o IP do Droplet. No `.env`:
+
+```text
+SPIDERBOT_DOMAIN=bot.seudominio.com
+SPIDERBOT_PUBLISH=127.0.0.1:8080
+SPIDERBOT_COOKIE_SECURE=1
+```
+
+Feche a porta 8080 no firewall e deixe 80 e 443. Depois:
+
+```bash
+docker compose --profile https up -d
+```
+
+O Caddy pede o certificado sozinho. O painel fica em `https://bot.seudominio.com`.
+
+### App Platform, se você não quiser cuidar do Droplet
+
+O arquivo `.do/app.yaml` descreve um serviço Dockerfile, health em `/health`, instância `apps-s-1vcpu-0.5gb` e a senha como secret. Dá para criar o app pelo painel (Apps → Create → GitHub → este repositório, branch `main`) apontando esse spec, ou importar o YAML. Defina `SPIDERBOT_DASHBOARD_PASSWORD` como secret na hora.
+
+Use isso só se aceitar perder o estado a cada deploy. Para um bot ligado o dia inteiro, o Droplet de 512 MiB é a opção mais barata e mais simples.
+
+## Aviso
+
+Simulação com preço de API não é ordem executada. Slippage real, taxa de rede e rug podem ser piores do que o modelo. Não coloque senha, chave ou seed no Git. Não exponha o painel sem senha.

@@ -1,0 +1,4 @@
+{$SPIDERBOT_DOMAIN} {
+	encode gzip
+	reverse_proxy spiderbot:8080
+}

@@ -1,0 +1,20 @@
+{
+  "mode": "paper",
+  "live_trading_enabled": false,
+  "host": "127.0.0.1",
+  "port": 8080,
+  "data_dir": ".runtime",
+  "initial_cash_usd": 100,
+  "scan_interval_sec": 45,
+  "risk_interval_sec": 20,
+  "fast_interval_sec": 8,
+  "enable_scan": true,
+  "min_score": 72,
+  "min_liquidity_usd": 15000,
+  "max_position_usd": 5,
+  "max_positions": 2,
+  "max_drawdown_pct": 20,
+  "stop_loss_pct": 12,
+  "take_profit_pct": 35,
+  "require_rugcheck": true
+}

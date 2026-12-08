@@ -1,0 +1,10 @@
+.git
+**/__pycache__
+**/.venv
+**/.runtime
+spiderbot/bot.py
+spiderbot/assets
+spiderbot/teste_*.py
+spiderbot/*.md
+**/*.db
+**/*.log

@@ -1,0 +1,48 @@
+# SpiderBot em paper. O conteúdo de /data sobrevive a restart e a recriação do container.
+services:
+  spiderbot:
+    build: .
+    image: spiderbot:local
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      SPIDERBOT_HOST: 0.0.0.0
+      SPIDERBOT_PORT: "8080"
+      SPIDERBOT_MODE: paper
+      SPIDERBOT_LIVE_TRADING: "false"
+      SPIDERBOT_DATA_DIR: /data
+    ports:
+      - "${SPIDERBOT_PUBLISH:-8080}:8080"
+    volumes:
+      - spiderbot-data:/data
+    mem_limit: 256m
+    cpus: 0.50
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).read()"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    profiles: ["https"]
+    depends_on:
+      - spiderbot
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SPIDERBOT_DOMAIN: ${SPIDERBOT_DOMAIN:-}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    mem_limit: 96m
+
+volumes:
+  spiderbot-data:
+  caddy-data:
+  caddy-config:
