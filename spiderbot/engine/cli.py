@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import sys
+import time
 
 from .backtest import load_csv, run_backtest
 from .config import load_settings, paper_only
@@ -16,7 +17,8 @@ from .http_client import HttpClient
 from .runner import Runner
 from .sample import build_sample_bars
 from .server import App, serve
-from .state import load_state, save_state
+from .state import load_state, save_state, state_path
+from .telegram import LevelCount, TelegramNotifier, load_telegram_config
 
 
 def main(argv=None) -> int:
@@ -39,7 +41,18 @@ def main(argv=None) -> int:
             file=sys.stderr,
         )
         return 2
-    return asyncio.run(_serve(settings))
+    try:
+        return asyncio.run(_serve(settings))
+    except Exception as exc:
+        _crash_notice(type(exc).__name__)
+        raise
+
+
+def _crash_notice(error_type: str) -> None:
+    try:
+        TelegramNotifier(load_telegram_config(), start=False).crash(error_type)
+    except Exception:
+        pass
 
 
 def _backtest(settings, csv_path) -> int:
@@ -53,10 +66,15 @@ def _backtest(settings, csv_path) -> int:
 async def _serve(settings) -> int:
     ring = RingLog()
     log = setup_logging(ring)
+    counter = LevelCount()
+    log.addHandler(counter.handler())
+    restarted = os.path.isfile(state_path(settings.data_dir))
     state = load_state(settings.data_dir, settings.initial_cash_usd, log)
+    telegram = TelegramNotifier(load_telegram_config(), log=log)
     client = HttpClient(settings)
     market = Market(client, settings, log=log)
-    runner = Runner(settings, state, market, log)
+    runner = Runner(settings, state, market, log, telegram=telegram, level_count=counter)
+    telegram.startup(restarted, state.cash, state.initial_cash, time.time())
     app = App(settings, runner, ring, log)
     server = await serve(app, settings.host, settings.port, start_loop=True)
     sockets = ", ".join(str(sock.getsockname()) for sock in server.sockets)

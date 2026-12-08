@@ -66,6 +66,33 @@ export SPIDERBOT_CONFIG="$PWD/engine/config.json"
 
 `config.json` local não deve ir para o Git.
 
+## Telegram
+
+Os avisos são opcionais e usam só a biblioteca padrão (`urllib`). Se `TELEGRAM_BOT_TOKEN` ou `TELEGRAM_CHAT_ID` estiver vazio, nada é enviado e o log registra uma vez que o Telegram está desligado. Uma falha da API não para o paper.
+
+| Variável | Padrão | Para quê |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN` | vazio | Token do bot. Só no ambiente, nunca no Git. |
+| `TELEGRAM_CHAT_ID` | vazio | Conversa que recebe as mensagens. |
+| `TELEGRAM_SUMMARY_INTERVAL_MINUTES` | `60` | Resumo periódico. `0` desliga só o resumo. |
+| `TELEGRAM_TRADE_ALERTS` | `true` | Uma mensagem curta em cada compra e venda paper. |
+
+Como criar o bot:
+
+1. No Telegram, abra `@BotFather`, envie `/newbot` e siga as perguntas. Ele devolve um token no formato `123456:ABC...`. Guarde esse token só no `.env` ou nas variáveis do Droplet.
+2. Abra o seu bot e toque em **Iniciar** (ou envie `/start`). Sem isso ele não pode falar com você.
+3. No navegador, abra `https://api.telegram.org/botSEU_TOKEN/getUpdates` (troque `SEU_TOKEN`). No JSON, o número em `message.chat.id` é o `TELEGRAM_CHAT_ID`. Não compartilhe essa página: a URL contém o token.
+4. No `.env` do Droplet (o Compose já lê esse arquivo):
+
+```text
+TELEGRAM_BOT_TOKEN=123456:ABC...
+TELEGRAM_CHAT_ID=123456789
+TELEGRAM_SUMMARY_INTERVAL_MINUTES=60
+TELEGRAM_TRADE_ALERTS=true
+```
+
+O que chega no celular, em português, no fuso de Lisboa: aviso ao iniciar ou reiniciar, uma linha por compra e por venda (símbolo, preço, tamanho, motivo como stop, alvo ou trailing, e o PnL na venda), a trava de emergência e um resumo de hora em hora (operações do período, vitórias e derrotas, PnL, capital, drawdown, posições abertas, erros e tempo no ar). Se o processo cair com erro, ele tenta avisar antes de sair.
+
 ## Backtest
 
 Sem rede, com a amostra sintética (dois tokens inventados):
@@ -98,7 +125,7 @@ Não vá. Este processo recusa `SPIDERBOT_MODE=live` e `SPIDERBOT_LIVE_TRADING=t
 ## Testes
 
 ```bash
-python3 -m unittest discover -s spiderbot -p "teste_engine.py" -v
+python3 -m unittest discover -s spiderbot -p "teste_engine*.py" -v
 ```
 
 São 28 testes, sem rede: risco, estratégia, backtest, HTTP com retentativa, painel com senha e `/health` aberto. Os `teste_*.py` antigos cobrem o `bot.py` e pedem `requests`.

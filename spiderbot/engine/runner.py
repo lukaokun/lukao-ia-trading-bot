@@ -13,7 +13,8 @@ from .strategy import MemecoinMomentum
 
 
 class Runner:
-    def __init__(self, settings, state, market, log, strategy=None, risk=None, broker=None, clock=None):
+    def __init__(self, settings, state, market, log, strategy=None, risk=None, broker=None, clock=None,
+                 telegram=None, level_count=None):
         self.settings = settings
         self.state = state
         self.market = market
@@ -22,6 +23,9 @@ class Runner:
         self.risk = risk or RiskEngine()
         self.broker = broker or PaperBroker()
         self.clock = clock or time.time
+        self.telegram = telegram
+        self.level_count = level_count
+        self.booted_at = self.clock()
         self.lock = threading.Lock()
         self.stop = False
         self.ws_clients = 0
@@ -34,17 +38,22 @@ class Runner:
 
     def loop_blocking(self, sleep=None) -> None:
         """Roda numa thread. Acorda em fatias curtas para o processo parar rápido."""
-        while not self.stop:
-            try:
-                self.tick()
-                self.last_error = ""
-            except Exception as exc:
-                self.status = "erro_rede"
-                self.last_error = type(exc).__name__
-                self.log.warning("ciclo falhou: %s", type(exc).__name__)
-                self._nap(5.0)
-                continue
-            self._nap(self._wait())
+        try:
+            while not self.stop:
+                try:
+                    self.tick()
+                    self.last_error = ""
+                except Exception as exc:
+                    self.status = "erro_rede"
+                    self.last_error = type(exc).__name__
+                    self.log.warning("ciclo falhou: %s", type(exc).__name__)
+                    self._nap(5.0)
+                    continue
+                self._nap(self._wait())
+        except Exception as exc:
+            self.log.error("loop parou: %s", type(exc).__name__)
+            self._safe_telegram(lambda: self.telegram.crash(type(exc).__name__) if self.telegram else None)
+            raise
 
     def _nap(self, seconds: float) -> None:
         end = time.monotonic() + max(0.0, seconds)
@@ -89,11 +98,14 @@ class Runner:
                     getattr(self.market.client, "err", 0),
                 )
             self._mark(now)
-            if self.risk.kill_triggered(self._equity_locked(), self.state.peak_equity, self.settings):
+            if not self.state.kill and self.risk.kill_triggered(
+                    self._equity_locked(), self.state.peak_equity, self.settings):
                 self.state.kill = True
                 self.state.kill_reason = "drawdown_maximo"
                 self._flatten(now, "drawdown_maximo")
                 self.log.warning("trava de drawdown: posições de paper fechadas")
+                self._notify_kill("drawdown_maximo", now)
+            self._maybe_summary(now)
             self.status = "kill_switch" if self.state.kill else "pausado" if self.state.paused else "rodando"
             if mono - self._last_save > 30 or scan_due or risk_due:
                 save_state(self.settings.data_dir, self.state)
@@ -108,11 +120,15 @@ class Runner:
 
     def request_kill(self) -> None:
         with self.lock:
+            already = self.state.kill
+            now = self.clock()
             self.state.kill = True
             self.state.kill_reason = "manual"
-            self._flatten(self.clock(), "kill_switch_manual")
+            self._flatten(now, "kill_switch_manual")
             save_state(self.settings.data_dir, self.state)
             self.log.warning("kill switch manual: novas entradas bloqueadas")
+            if not already:
+                self._notify_kill("kill_switch_manual", now)
 
     def request_rearm(self) -> None:
         with self.lock:
@@ -199,9 +215,11 @@ class Runner:
             pos, trade = self.broker.open(snap, size, self.settings)
             self.state.cash -= trade["notional_usd"]
             self.state.positions[pos.mint] = pos
-            self.state.add_trade(_round_trade(trade))
+            stored = _round_trade(trade)
+            self.state.add_trade(stored)
             self.state.add_price(pos.mint, now, snap.price)
             self.log.info("paper compra %s por %.2f US$", pos.symbol, trade["notional_usd"])
+            self._notify_trade(stored)
 
     def _flatten(self, now: float, reason: str) -> None:
         for pos in list(self.state.positions.values()):
@@ -215,10 +233,12 @@ class Runner:
         if len(self.state.cooldowns) > 100:
             for key in list(self.state.cooldowns)[:-100]:
                 self.state.cooldowns.pop(key, None)
-        self.state.add_trade(_round_trade(trade))
+        stored = _round_trade(trade)
+        self.state.add_trade(stored)
         self.state.add_price(pos.mint, now, price)
         pnl = trade.get("pnl_usd") or 0
         self.log.info("paper venda %s %s pnl %.2f US$", pos.symbol, reason, pnl)
+        self._notify_trade(stored)
 
     def _public(self) -> dict:
         now = self.clock()
@@ -285,6 +305,87 @@ class Runner:
             "equity": self.state.equity[-300:],
             "chart": {"symbol": symbol, "mint": focus or "", "points": points[-240:], "markers": markers[-30:]},
         }
+
+    def _safe_telegram(self, action) -> None:
+        try:
+            action()
+        except Exception:
+            try:
+                self.log.warning("telegram ignorado")
+            except Exception:
+                pass
+
+    def _notify_trade(self, trade: dict) -> None:
+        telegram = self.telegram
+        if telegram is None:
+            return
+        self._safe_telegram(lambda: telegram.trade(trade))
+
+    def _notify_kill(self, reason: str, now: float) -> None:
+        telegram = self.telegram
+        if telegram is None:
+            return
+        equity = self._equity_locked()
+        self._safe_telegram(lambda: telegram.kill(reason, equity, now))
+
+    def _maybe_summary(self, now: float) -> None:
+        telegram = self.telegram
+        if telegram is None or not telegram.summary_due(now):
+            return
+        errors, warnings = (0, 0)
+        if self.level_count is not None:
+            errors, warnings = self.level_count.take()
+        opened = closed = wins = losses = 0
+        pnl_period = 0.0
+        pnl_total = 0.0
+        start = telegram.period_start or now
+        for trade in self.state.trades:
+            pnl = trade.get("pnl_usd")
+            if trade.get("side") == "sell" and pnl is not None:
+                pnl_total += float(pnl)
+            if float(trade.get("ts") or 0) < start:
+                continue
+            if trade.get("side") == "buy":
+                opened += 1
+            elif trade.get("side") == "sell":
+                closed += 1
+                value = float(pnl or 0)
+                pnl_period += value
+                if value > 0:
+                    wins += 1
+                elif value < 0:
+                    losses += 1
+        positions = []
+        for pos in self.state.positions.values():
+            mark = self.broker.mark_value(pos, pos.last_price, pos.liquidity_entry, self.settings)
+            change = (pos.last_price / pos.entry_price - 1) * 100 if pos.entry_price else 0
+            positions.append({
+                "symbol": pos.symbol,
+                "entry": pos.entry_price,
+                "last": pos.last_price,
+                "pnl_usd": mark - pos.cost_usd,
+                "pnl_pct": change,
+            })
+        from .telegram import format_summary
+        text = format_summary({
+            "period_start": start,
+            "period_end": now,
+            "opened": opened,
+            "closed": closed,
+            "wins": wins,
+            "losses": losses,
+            "pnl_period": pnl_period,
+            "pnl_total": pnl_total,
+            "equity": self._equity_locked(),
+            "initial": self.state.initial_cash,
+            "drawdown_pct": self.risk.drawdown_pct(self._equity_locked(), self.state.peak_equity),
+            "positions": positions,
+            "errors": errors,
+            "warnings": warnings,
+            "uptime_sec": max(0.0, now - self.booted_at),
+        })
+        telegram.mark_summary_sent(now)
+        self._safe_telegram(lambda: telegram.enqueue(text))
 
     def _focus(self) -> str | None:
         if self.state.positions:
