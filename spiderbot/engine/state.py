@@ -24,14 +24,59 @@ class BotState:
         self.kill_reason = ""
         self.peak_equity = float(cash)
         self.started_at = time.time()
+        self.desk = {"seen": 0, "fills": 0, "kills": 0, "wins": 0, "losses": 0, "reasons": {}}
 
     def add_trade(self, trade: dict) -> None:
         self.trades.append(trade)
         del self.trades[:-100]
+        self._count_trade(trade)
 
     def add_signal(self, signal: dict) -> None:
         self.signals.append(signal)
         del self.signals[:-40]
+        self._count_signal(signal)
+
+    def _count_signal(self, signal: dict) -> None:
+        self.desk["seen"] = int(self.desk.get("seen") or 0) + 1
+        if signal.get("approved") is False:
+            self.desk["kills"] = int(self.desk.get("kills") or 0) + 1
+            self._count_reason(signal.get("reason"))
+
+    def _count_trade(self, trade: dict) -> None:
+        side = trade.get("side")
+        if side == "buy":
+            self.desk["fills"] = int(self.desk.get("fills") or 0) + 1
+            return
+        if side != "sell":
+            return
+        pnl = trade.get("pnl_usd")
+        try:
+            value = float(pnl)
+        except (TypeError, ValueError):
+            return
+        if value > 0:
+            self.desk["wins"] = int(self.desk.get("wins") or 0) + 1
+        elif value < 0:
+            self.desk["losses"] = int(self.desk.get("losses") or 0) + 1
+
+    def _count_reason(self, reason) -> None:
+        label = _reason_bucket(reason)
+        reasons = self.desk.setdefault("reasons", {})
+        if label not in reasons and len(reasons) >= 8:
+            label = "outro"
+        reasons[label] = int(reasons.get(label) or 0) + 1
+
+    def desk_public(self) -> dict:
+        reasons = self.desk.get("reasons") or {}
+        ranked = sorted(reasons.items(), key=lambda item: (-int(item[1]), item[0]))[:6]
+        return {
+            "seen": int(self.desk.get("seen") or 0),
+            "fills": int(self.desk.get("fills") or 0),
+            "kills": int(self.desk.get("kills") or 0),
+            "wins": int(self.desk.get("wins") or 0),
+            "losses": int(self.desk.get("losses") or 0),
+            "reasons": [{"name": name, "n": int(count)} for name, count in ranked],
+        }
 
     def add_equity(self, ts: float, equity: float) -> None:
         point = {"t": round(ts, 3), "equity": round(equity, 4)}
@@ -75,6 +120,14 @@ class BotState:
             "kill_reason": self.kill_reason,
             "peak_equity": self.peak_equity,
             "started_at": self.started_at,
+            "desk": {
+                "seen": int(self.desk.get("seen") or 0),
+                "fills": int(self.desk.get("fills") or 0),
+                "kills": int(self.desk.get("kills") or 0),
+                "wins": int(self.desk.get("wins") or 0),
+                "losses": int(self.desk.get("losses") or 0),
+                "reasons": {str(k)[:16]: int(v) for k, v in list((self.desk.get("reasons") or {}).items())[:8]},
+            },
         }
 
     @classmethod
@@ -105,7 +158,39 @@ class BotState:
         state.kill_reason = str(data.get("kill_reason") or "")[:120]
         state.peak_equity = float(data.get("peak_equity") or state.cash)
         state.started_at = float(data.get("started_at") or time.time())
+        raw = data.get("desk")
+        if isinstance(raw, dict):
+            reasons = raw.get("reasons") if isinstance(raw.get("reasons"), dict) else {}
+            state.desk = {
+                "seen": int(raw.get("seen") or 0),
+                "fills": int(raw.get("fills") or 0),
+                "kills": int(raw.get("kills") or 0),
+                "wins": int(raw.get("wins") or 0),
+                "losses": int(raw.get("losses") or 0),
+                "reasons": {str(k)[:16]: int(v) for k, v in list(reasons.items())[:8]},
+            }
+        else:
+            state.desk = {"seen": 0, "fills": 0, "kills": 0, "wins": 0, "losses": 0, "reasons": {}}
+            for signal in state.signals:
+                state._count_signal(signal)
+            for trade in state.trades:
+                state._count_trade(trade)
         return state
+
+
+def _reason_bucket(reason) -> str:
+    text = str(reason or "").lower()
+    for key, label in (
+        ("liquidez", "liquidez"), ("rug", "rugcheck"), ("volume", "volume"),
+        ("subiu", "momentum"), ("caindo", "momentum"), ("idade", "idade"),
+        ("novo", "idade"), ("antigo", "idade"), ("market", "mcap"),
+        ("transac", "fluxo"), ("pontua", "pontuação"), ("preç", "preço"), ("preco", "preço"),
+    ):
+        if key in text:
+            return label
+    if not text:
+        return "outro"
+    return text[:16]
 
 
 def state_path(data_dir: str) -> str:

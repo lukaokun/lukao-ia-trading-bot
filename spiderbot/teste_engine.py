@@ -272,6 +272,24 @@ class StateTests(unittest.TestCase):
             self.assertEqual(len(loaded.trades), 100)
             self.assertEqual(loaded.cash, 100)
 
+    def test_placar_conta_so_o_que_aconteceu(self):
+        state = BotState(100)
+        state.add_signal({"symbol": "AAA", "approved": False, "reason": "liquidez baixa"})
+        state.add_signal({"symbol": "BBB", "approved": False, "reason": "RugCheck danger"})
+        state.add_signal({"symbol": "CCC", "approved": True, "reason": "aprovado 80/100"})
+        state.add_trade({"side": "buy", "symbol": "CCC", "pnl_usd": None})
+        state.add_trade({"side": "sell", "symbol": "CCC", "pnl_usd": 1.5})
+        state.add_trade({"side": "sell", "symbol": "DDD", "pnl_usd": -0.4})
+        desk = state.desk_public()
+        self.assertEqual(desk["seen"], 3)
+        self.assertEqual(desk["kills"], 2)
+        self.assertEqual(desk["fills"], 1)
+        self.assertEqual(desk["wins"], 1)
+        self.assertEqual(desk["losses"], 1)
+        names = [item["name"] for item in desk["reasons"]]
+        self.assertIn("liquidez", names)
+        self.assertIn("rugcheck", names)
+
 
 class RunnerTests(unittest.TestCase):
     def test_kill_fecha_posicao_sem_rede(self):
@@ -324,6 +342,8 @@ class ServerTests(unittest.TestCase):
             self.assertIn("pausado", result["state_text"])
             self.assertEqual(result["ws"], 101)
             self.assertIn("SpiderBot", result["html"])
+            self.assertLess(len(result["html"].encode("utf-8")), 100_000)
+            self.assertNotIn("three", result["html"].lower())
 
     async def _flow(self, app):
         server = await serve(app, "127.0.0.1", 0, start_loop=False)
