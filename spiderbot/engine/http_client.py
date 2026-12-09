@@ -28,22 +28,29 @@ class HttpClient:
         self.ok = 0
         self.err = 0
 
-    def get_json(self, url: str):
+    def get_json(self, url: str, max_bytes: int = 1_000_000, timeout: float | None = None, fail_fast: bool = False):
         host = urlparse(url).netloc or url
         wait = 0.4
         last = "sem resposta"
-        for attempt in range(self.settings.http_retries):
+        limit = max(1, int(max_bytes))
+        budget = self.settings.request_timeout_sec if timeout is None else timeout
+        attempts = 1 if fail_fast else self.settings.http_retries
+        for attempt in range(attempts):
             self._wait(host)
             try:
-                status, headers, body = self.opener(url, self.settings.request_timeout_sec)
+                status, headers, body = self._open(url, budget, limit)
+            except HttpStatus:
+                raise
             except Exception as exc:
                 self.err += 1
                 last = type(exc).__name__
+                if fail_fast:
+                    raise HttpStatus(0, last) from exc
                 self.sleep(wait)
                 wait = min(8.0, wait * 2)
                 continue
             if status == 200:
-                if body is None or len(body) > 1_000_000:
+                if body is None or len(body) > limit:
                     self.err += 1
                     raise HttpStatus(200, "resposta grande demais")
                 try:
@@ -54,6 +61,8 @@ class HttpClient:
                 self.ok += 1
                 return data
             self.err += 1
+            if fail_fast:
+                raise HttpStatus(status, f"http {status}")
             if status == 429 or status >= 500:
                 pause = wait
                 retry = _header(headers, "Retry-After")
@@ -77,6 +86,12 @@ class HttpClient:
             self.sleep(delay)
         self._next[host] = self.monotonic() + self.settings.min_request_interval_sec
 
+    def _open(self, url, timeout, limit):
+        try:
+            return self.opener(url, timeout, limit)
+        except TypeError:
+            return self.opener(url, timeout)
+
 
 def _header(headers, name):
     if not headers:
@@ -87,7 +102,20 @@ def _header(headers, name):
     return None
 
 
-def _urlopen(url, timeout):
+def _read_limited(response, limit: int):
+    """Lê no máximo `limit` bytes. Se ainda houver dados, devolve None e para."""
+    buf = bytearray()
+    while len(buf) < limit:
+        chunk = response.read(min(8192, limit - len(buf) + 1))
+        if not chunk:
+            break
+        if len(buf) + len(chunk) > limit:
+            return None
+        buf.extend(chunk)
+    return bytes(buf)
+
+
+def _urlopen(url, timeout, limit=1_000_000):
     request = urllib.request.Request(
         url,
         headers={"Accept": "application/json", "User-Agent": "spiderbot-paper/2.0"},
@@ -95,10 +123,10 @@ def _urlopen(url, timeout):
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, dict(response.headers), response.read(1_000_001)
+            return response.status, dict(response.headers), _read_limited(response, limit)
     except urllib.error.HTTPError as exc:
         try:
-            body = exc.read(64_000)
+            body = _read_limited(exc, min(int(limit), 64_000))
         except Exception:
             body = b""
         return exc.code, dict(getattr(exc, "headers", {}) or {}), body

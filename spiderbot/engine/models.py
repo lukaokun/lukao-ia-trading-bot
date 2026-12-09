@@ -36,6 +36,22 @@ class Snapshot:
     rugcheck_danger: bool | None = None
     pair_address: str = ""
     ts: float = 0.0
+    # Preenchido só depois dos filtros baratos. checked=False = varredura antiga ou backtest.
+    checked: bool = False
+    lp_locked_pct: float | None = None
+    report_ok: bool = False
+    report_reason: str = ""
+    freeze: bool = False
+    mint_auth: bool = False
+    transfer_fee: bool = False
+    permanent_delegate: bool = False
+    non_transferable: bool = False
+    rugged: bool = False
+    insiders: int | None = None
+    creator_rugged: bool = False
+    decimals: int | None = None
+    sell_ok: bool = False
+    sell_reason: str = ""
 
 
 @dataclass

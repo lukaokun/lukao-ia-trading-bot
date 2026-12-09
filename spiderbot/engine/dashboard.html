@@ -31,12 +31,12 @@ html,body{height:100%}
 @keyframes blink{50%{opacity:0}}
 .legend{display:flex;gap:10px;color:var(--mut);font-size:10px;margin-top:2px}
 .legend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}
-.faces{display:flex;gap:8px;flex:none}
-.face{width:40px;text-align:center}
+.faces{display:flex;gap:6px;flex:none}
+.face{width:auto;min-width:28px;text-align:center}
 .face b{position:relative;display:block;width:28px;height:28px;margin:0 auto;border-radius:50%}
 .face b::before,.face b::after{content:"";position:absolute;top:9px;width:4px;height:7px;border-radius:2px;background:#141414}
 .face b::before{left:7px}.face b::after{right:7px}
-.face small{display:block;font-size:8px;color:var(--mut);letter-spacing:.2px}
+.face small{display:block;font-size:8px;color:var(--mut);letter-spacing:0;white-space:nowrap}
 .hunt{position:absolute;left:0;right:0;top:2px;text-align:center;color:#b7b2a4;letter-spacing:1px;font-size:11px;z-index:2;pointer-events:none}
 .stage{flex:1 1 55%;min-height:0;display:grid;grid-template-columns:27% minmax(0,1fr) 27%;gap:6px}
 .mid{position:relative;min-height:0}
@@ -209,7 +209,7 @@ function boom(kind){fx={kind,until:performance.now()+720};const m=$("mid");if(!m
 const money=(n)=>Number.isFinite(+n)?(n<0?"−":n>0?"+":"")+"$"+Math.abs(+n).toLocaleString("pt-BR",{minimumFractionDigits:2,maximumFractionDigits:2}):"—";
 const pct=(n)=>Number.isFinite(+n)?(+n).toLocaleString("pt-BR",{maximumFractionDigits:1})+"%":"";
 const hora=(t)=>t?new Date(t*1000).toLocaleTimeString("pt-PT",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",second:"2-digit"}):"";
-const AG=[["LIQ","#5cff8a"],["RUG","#ff4d6a"],["VOL","#e8ff3d"],["MOM","#c084fc"],["IDADE","#3ec6ff"],["MCAP","#ff9f43"],["FLUXO","#ff6ad5"],["SCORE","#7CFFB2"]];
+const AG=[["LIQ","#5cff8a"],["RUG","#ff4d6a"],["SELL","#ffb020"],["LP","#3ec6ff"],["CLUSTER","#c084fc"],["DEV","#ff6ad5"],["MOM","#e8ff3d"],["VOL","#ff9f43"]];
 (function faces(){const box=$("faces");AG.forEach(([n,c])=>{const d=document.createElement("div");d.className="face";d.tabIndex=0;d.setAttribute("role","button");d.setAttribute("aria-label","Agente "+n);const b=document.createElement("b");b.style.background=c;const s=document.createElement("small");s.textContent=n;d.append(b,s);const open=()=>openDrawer("agent",n);d.addEventListener("click",open);d.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();open()}});box.appendChild(d)})})();
 function tagOf(g){
   const r=String(g.reason||"").toLowerCase();
@@ -632,13 +632,14 @@ arena.addEventListener("pointercancel",()=>{ ptr.on=false; },{passive:true});
 const AGENT={
   LIQ:"Filtra liquidez do par antes de qualquer compra paper.",
   RUG:"Trava no RugCheck: perigo ou score acima do teto não compra.",
-  VOL:"Exige volume na última hora.",
+  SELL:"Cota a venda token para SOL no Jupiter. Sem rota ou impacto alto não compra.",
+  LP:"Exige a percentagem de LP bloqueada do RugCheck.",
+  CLUSTER:"Mata o token se o relatório mostrar insiders acima do limite.",
+  DEV:"Mata o token se o criador tiver histórico de rugs.",
   MOM:"Corta pump e queda fortes em 5 min e 1 h.",
-  IDADE:"Idade do par entre o mínimo e o máximo.",
-  MCAP:"Market cap dentro da faixa configurada.",
-  FLUXO:"Conta compras e vendas da última hora.",
-  SCORE:"Nota final. Abaixo do mínimo não compra."
+  VOL:"Exige volume na última hora."
 };
+const THEME={LIQ:["liquidez"],RUG:["rug"],SELL:["sell"],LP:["lp"],CLUSTER:["cluster","insider"],DEV:["criador","creator"],MOM:["subiu","caindo","momento"],VOL:["volume"]};
 let tradeFilter="all", tradeSort="time", drawerKind="";
 function closeDrawer(){ $("drawer").hidden=true; drawerKind=""; }
 function openDrawer(kind, extra){
@@ -651,7 +652,8 @@ function openDrawer(kind, extra){
   if(kind==="agent"){
     title.textContent="Agente "+extra;
     box.appendChild(el("p",null,AGENT[extra]||"Filtro do motor."));
-    const hits=(s.signals||[]).filter(it=>String(it.reason||"").toLowerCase().includes(extra.toLowerCase().slice(0,3))).slice(0,8);
+    const keys=THEME[extra]||[String(extra||"").toLowerCase()];
+    const hits=(s.signals||[]).filter(it=>{const r=String(it.reason||"").toLowerCase();return keys.some(k=>r.includes(k))}).slice(0,8);
     box.appendChild(el("p",null,hits.length?hits.length+" decisões recentes com este tema.":"Sem decisões recentes deste tema."));
     hits.forEach(it=>box.appendChild(el("div",null,(it.approved?"FILL":"KILL")+" "+(it.symbol||"?")+" · "+(it.reason||""))));
   } else if(kind==="trades"||kind==="log"){
