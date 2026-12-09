@@ -56,6 +56,15 @@ A senha **só** vem do ambiente, nunca de arquivo:
 | `SPIDERBOT_TAKE_PROFIT_PCT` | `35` | Alvo. |
 | `SPIDERBOT_COOKIE_SECURE` | `0` | Use `1` atrás de HTTPS. |
 | `SPIDERBOT_CONFIG` | vazio | JSON opcional. Não coloque senha nele. |
+| `SPIDERBOT_SELL_TEST` | `true` | Cotação de venda no Jupiter antes da compra paper. Sem rota ou impacto alto: não compra. |
+| `SPIDERBOT_SELL_TEST_USD` | `1` | Valor em US$ da quantidade cotada. |
+| `SPIDERBOT_SELL_TEST_MAX_IMPACT_PCT` | `15` | Impacto máximo aceite na cotação de venda. |
+| `SPIDERBOT_SELL_TEST_TIMEOUT` | `4` | Timeout curto da cotação, em segundos. |
+| `SPIDERBOT_JUPITER_MIN_INTERVAL` | `2.1` | Pausa entre cotações. Mínimo 2 s. |
+| `SPIDERBOT_MIN_LP_LOCKED_PCT` | `80` | `lpLockedPct` mínimo do RugCheck. `0` desliga. |
+| `SPIDERBOT_MAX_INSIDERS` | `0` | `graphInsidersDetected` acima disto é KILL. |
+| `SPIDERBOT_RUGCHECK_MAX_BYTES` | `300000` | Aborta o relatório completo acima disto. Máximo 300000. |
+| `SPIDERBOT_RUGCHECK_TIMEOUT` | `4` | Timeout do RugCheck profundo, em segundos. |
 
 O exemplo versionado é `engine/config.example.json`. Copie se quiser ajustar filtro e risco:
 

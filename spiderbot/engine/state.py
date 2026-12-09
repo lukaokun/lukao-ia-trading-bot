@@ -62,13 +62,13 @@ class BotState:
     def _count_reason(self, reason) -> None:
         label = _reason_bucket(reason)
         reasons = self.desk.setdefault("reasons", {})
-        if label not in reasons and len(reasons) >= 8:
+        if label not in reasons and len(reasons) >= 12:
             label = "outro"
         reasons[label] = int(reasons.get(label) or 0) + 1
 
     def desk_public(self) -> dict:
         reasons = self.desk.get("reasons") or {}
-        ranked = sorted(reasons.items(), key=lambda item: (-int(item[1]), item[0]))[:6]
+        ranked = sorted(reasons.items(), key=lambda item: (-int(item[1]), item[0]))[:8]
         return {
             "seen": int(self.desk.get("seen") or 0),
             "fills": int(self.desk.get("fills") or 0),
@@ -126,7 +126,7 @@ class BotState:
                 "kills": int(self.desk.get("kills") or 0),
                 "wins": int(self.desk.get("wins") or 0),
                 "losses": int(self.desk.get("losses") or 0),
-                "reasons": {str(k)[:16]: int(v) for k, v in list((self.desk.get("reasons") or {}).items())[:8]},
+                "reasons": {str(k)[:16]: int(v) for k, v in list((self.desk.get("reasons") or {}).items())[:12]},
             },
         }
 
@@ -167,7 +167,7 @@ class BotState:
                 "kills": int(raw.get("kills") or 0),
                 "wins": int(raw.get("wins") or 0),
                 "losses": int(raw.get("losses") or 0),
-                "reasons": {str(k)[:16]: int(v) for k, v in list(reasons.items())[:8]},
+                "reasons": {str(k)[:16]: int(v) for k, v in list(reasons.items())[:12]},
             }
         else:
             state.desk = {"seen": 0, "fills": 0, "kills": 0, "wins": 0, "losses": 0, "reasons": {}}
@@ -181,6 +181,11 @@ class BotState:
 def _reason_bucket(reason) -> str:
     text = str(reason or "").lower()
     for key, label in (
+        ("sell test", "sell"), ("lp lock", "lp"), ("insider", "cluster"),
+        ("cluster", "cluster"), ("criador", "dev"), ("creator", "dev"),
+        ("freeze", "freeze"), ("mint authority", "mint"), ("transfer fee", "taxa"),
+        ("delegate", "extensão"), ("não transfer", "extensão"), ("nao transfer", "extensão"),
+        ("rugged", "rugged"),
         ("liquidez", "liquidez"), ("rug", "rugcheck"), ("volume", "volume"),
         ("subiu", "momentum"), ("caindo", "momentum"), ("idade", "idade"),
         ("novo", "idade"), ("antigo", "idade"), ("market", "mcap"),

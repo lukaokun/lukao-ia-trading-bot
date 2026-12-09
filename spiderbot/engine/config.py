@@ -68,6 +68,15 @@ class Settings:
     cooldown_sec: float = 6 * 3600
     max_candidates_per_scan: int = 6
     max_rugchecks_per_scan: int = 2
+    sell_test_enabled: bool = True
+    sell_test_usd: float = 1.0
+    sell_test_max_impact_pct: float = 15.0
+    sell_test_timeout_sec: float = 4.0
+    jupiter_min_interval_sec: float = 2.1
+    min_lp_locked_pct: float = 80.0
+    max_insiders: int = 0
+    rugcheck_max_bytes: int = 300_000
+    report_timeout_sec: float = 4.0
     request_timeout_sec: float = 8.0
     http_retries: int = 3
     min_request_interval_sec: float = 1.1
@@ -92,10 +101,13 @@ _FLOATS = {
     "max_hold_minutes", "rug_liquidity_drop_pct", "rug_liquidity_floor_usd",
     "fee_pct", "slippage_pct", "max_impact_pct", "cooldown_sec",
     "request_timeout_sec", "min_request_interval_sec",
+    "sell_test_usd", "sell_test_max_impact_pct", "sell_test_timeout_sec",
+    "jupiter_min_interval_sec", "min_lp_locked_pct", "report_timeout_sec",
 }
 _INTS = {"port", "min_txns_h1", "max_positions", "max_candidates_per_scan",
-         "max_rugchecks_per_scan", "http_retries"}
-_BOOLS = {"live_trading_enabled", "enable_scan", "require_rugcheck", "cookie_secure", "trust_proxy"}
+         "max_rugchecks_per_scan", "http_retries", "max_insiders", "rugcheck_max_bytes"}
+_BOOLS = {"live_trading_enabled", "enable_scan", "require_rugcheck", "cookie_secure", "trust_proxy",
+          "sell_test_enabled"}
 
 _ENV = {
     "mode": "SPIDERBOT_MODE",
@@ -117,6 +129,15 @@ _ENV = {
     "take_profit_pct": "SPIDERBOT_TAKE_PROFIT_PCT",
     "cookie_secure": "SPIDERBOT_COOKIE_SECURE",
     "trust_proxy": "SPIDERBOT_TRUST_PROXY",
+    "sell_test_enabled": "SPIDERBOT_SELL_TEST",
+    "sell_test_usd": "SPIDERBOT_SELL_TEST_USD",
+    "sell_test_max_impact_pct": "SPIDERBOT_SELL_TEST_MAX_IMPACT_PCT",
+    "sell_test_timeout_sec": "SPIDERBOT_SELL_TEST_TIMEOUT",
+    "jupiter_min_interval_sec": "SPIDERBOT_JUPITER_MIN_INTERVAL",
+    "min_lp_locked_pct": "SPIDERBOT_MIN_LP_LOCKED_PCT",
+    "max_insiders": "SPIDERBOT_MAX_INSIDERS",
+    "rugcheck_max_bytes": "SPIDERBOT_RUGCHECK_MAX_BYTES",
+    "report_timeout_sec": "SPIDERBOT_RUGCHECK_TIMEOUT",
 }
 
 
@@ -174,6 +195,20 @@ def _validate(settings: Settings) -> Settings:
         raise ValueError("max_rugchecks_per_scan tem de ficar entre 0 e 3")
     if settings.http_retries < 1 or settings.http_retries > 5:
         raise ValueError("http_retries inválido")
+    if not 0 < settings.sell_test_usd <= 25:
+        raise ValueError("sell_test_usd tem de ser > 0 e <= 25")
+    if not 0 <= settings.sell_test_max_impact_pct <= 50:
+        raise ValueError("sell_test_max_impact_pct fora de 0 a 50")
+    if not 1 <= settings.sell_test_timeout_sec <= 8 or not 1 <= settings.report_timeout_sec <= 8:
+        raise ValueError("timeout de filtro profundo fora de 1 a 8s")
+    if not 2 <= settings.jupiter_min_interval_sec <= 10:
+        raise ValueError("jupiter_min_interval_sec tem de ficar entre 2 e 10")
+    if not 0 <= settings.min_lp_locked_pct <= 100:
+        raise ValueError("min_lp_locked_pct fora de 0 a 100")
+    if not 0 <= settings.max_insiders <= 500:
+        raise ValueError("max_insiders fora de 0 a 500")
+    if not 32_768 <= settings.rugcheck_max_bytes <= 300_000:
+        raise ValueError("rugcheck_max_bytes tem de ficar entre 32768 e 300000")
     return settings
 
 

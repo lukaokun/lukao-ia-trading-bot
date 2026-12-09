@@ -33,6 +33,10 @@ class MemecoinMomentum:
                     snap, False, score,
                     f"rugcheck {snap.rugcheck_score:.0f} acima de {settings.rugcheck_max_score:.0f}",
                 )
+        if snap.checked:
+            why = self.safety_fail(snap, settings)
+            if why:
+                return self._signal(snap, False, score, why)
         approved = score >= settings.min_score
         text = (
             f"aprovado {score:.0f}/100" if approved
@@ -71,6 +75,36 @@ class MemecoinMomentum:
             return "já subiu demais em 1 h"
         if snap.change_m5 < settings.max_dump_m5_pct:
             return "caindo forte em 5 min"
+        return None
+
+    def safety_fail(self, snap: Snapshot, settings) -> str | None:
+        if settings.min_lp_locked_pct > 0:
+            if snap.lp_locked_pct is None:
+                return "lp lock ausente"
+            if snap.lp_locked_pct < settings.min_lp_locked_pct:
+                return f"lp lock {snap.lp_locked_pct:.0f}% abaixo de {settings.min_lp_locked_pct:.0f}%"
+        if not snap.report_ok:
+            return snap.report_reason or "relatório rugcheck indisponível"
+        if snap.freeze:
+            return "freeze authority ativa"
+        if snap.mint_auth:
+            return "mint authority ativa"
+        if snap.transfer_fee:
+            return "transfer fee ativa"
+        if snap.permanent_delegate:
+            return "permanent delegate"
+        if snap.non_transferable:
+            return "token não transferível"
+        if snap.rugged:
+            return "token marcado rugged"
+        if snap.insiders is None:
+            return "cluster indisponível"
+        if snap.insiders > settings.max_insiders:
+            return f"cluster de insiders {snap.insiders} acima de {settings.max_insiders}"
+        if snap.creator_rugged:
+            return "histórico do criador com rugs"
+        if settings.sell_test_enabled and snap.sell_ok is not True:
+            return snap.sell_reason or "sell test falhou"
         return None
 
     def score(self, snap: Snapshot, settings) -> float:
