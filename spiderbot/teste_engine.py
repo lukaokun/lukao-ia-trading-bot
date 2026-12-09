@@ -324,6 +324,8 @@ class ServerTests(unittest.TestCase):
             self.assertIn("pausado", result["state_text"])
             self.assertEqual(result["ws"], 101)
             self.assertIn("SpiderBot", result["html"])
+            self.assertLess(len(result["html"].encode("utf-8")), 60_000)
+            self.assertNotIn("three", result["html"].lower())
 
     async def _flow(self, app):
         server = await serve(app, "127.0.0.1", 0, start_loop=False)
