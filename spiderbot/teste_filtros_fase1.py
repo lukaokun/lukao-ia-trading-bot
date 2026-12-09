@@ -338,9 +338,10 @@ class ConfigAndPanelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_settings(env={"SPIDERBOT_RUGCHECK_MAX_BYTES": "900000"})
 
-    def test_mascotes_novos_sem_sair_de_oito(self):
+    def test_painel_segue_a_spec(self):
         html = (Path(__file__).resolve().parent / "engine" / "dashboard.html").read_text(encoding="utf-8")
-        for name in ("SELL", "LP", "CLUSTER", "DEV"):
+        for name in ("Scanner", "Analista", "Executor", "Risco", "Laboratório", "SIMULAÇÃO (PAPER)", "/api/estado"):
             self.assertIn(name, html)
         self.assertNotIn("three", html.lower())
-        self.assertEqual(html.count('["LIQ"'), 1)
+        self.assertLess(len(html.encode("utf-8")), 100_000)
+        self.assertNotIn("fonts.googleapis", html)

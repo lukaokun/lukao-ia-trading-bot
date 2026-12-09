@@ -26,6 +26,9 @@ class BotState:
         self.started_at = time.time()
         self.desk = {"seen": 0, "fills": 0, "kills": 0, "wins": 0, "losses": 0, "reasons": {}}
         self.tournament = None
+        self.agents = {}
+        self.chains = []
+        self.chain_n = 0
 
     def add_trade(self, trade: dict) -> None:
         self.trades.append(trade)
@@ -107,6 +110,7 @@ class BotState:
         return sum(pos.cost_usd for pos in self.positions.values())
 
     def to_dict(self) -> dict:
+        from .desktrace import export_agents, export_chains
         return {
             "cash": self.cash,
             "initial_cash": self.initial_cash,
@@ -130,6 +134,9 @@ class BotState:
                 "losses": int(self.desk.get("losses") or 0),
                 "reasons": {str(k)[:16]: int(v) for k, v in list((self.desk.get("reasons") or {}).items())[:12]},
             },
+            "agents": export_agents(self.agents),
+            "chains": export_chains(self.chains),
+            "chain_n": int(getattr(self, "chain_n", 0) or 0),
         }
 
     @classmethod
@@ -177,6 +184,11 @@ class BotState:
                 state._count_signal(signal)
             for trade in state.trades:
                 state._count_trade(trade)
+        from .desktrace import ensure_agents, export_agents, export_chains
+        state.agents = export_agents(data.get("agents"))
+        state.chains = export_chains(data.get("chains"))
+        state.chain_n = int(data.get("chain_n") or 0)
+        ensure_agents(state)
         from .tournament import attach_tournament
         attach_tournament(state, data.get("tournament"), fallback_cash)
         return state
