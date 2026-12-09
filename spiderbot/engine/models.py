@@ -35,7 +35,13 @@ class Snapshot:
     rugcheck_score: float | None = None
     rugcheck_danger: bool | None = None
     pair_address: str = ""
+    dex_id: str = ""
     ts: float = 0.0
+    pump_new: bool = False
+    pump_migrated: bool = False
+    smart_hit: bool = False
+    goplus_ok: bool | None = None
+    goplus_reason: str = ""
     # Preenchido só depois dos filtros baratos. checked=False = varredura antiga ou backtest.
     checked: bool = False
     lp_locked_pct: float | None = None

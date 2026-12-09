@@ -73,7 +73,15 @@ async def _serve(settings) -> int:
     telegram = TelegramNotifier(load_telegram_config(), log=log)
     client = HttpClient(settings)
     market = Market(client, settings, log=log)
+    from .feeds import PumpFeed
+    from .smartmoney import SmartMoney, load_wallets
+    from .tournament import ensure
+    ensure(state, settings, time.time())
     runner = Runner(settings, state, market, log, telegram=telegram, level_count=counter)
+    runner.feed = PumpFeed(client, log, settings.pump_feed_enabled)
+    runner.feed.start()
+    runner.smart = SmartMoney(client, settings, load_wallets(), log)
+    state.tournament["helius"] = runner.smart.status
     telegram.startup(restarted, state.cash, state.initial_cash, time.time())
     app = App(settings, runner, ring, log)
     server = await serve(app, settings.host, settings.port, start_loop=True)

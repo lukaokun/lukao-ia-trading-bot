@@ -495,6 +495,14 @@ def format_summary(data: dict) -> str:
         f"<i>nesta hora:</i> <b>{dollar(data.get('pnl_period') or 0, signed=True)}</b>",
         "",
     ]
+    board = data.get("tournament") or []
+    if board:
+        lines.append("<b>🏆 Torneio</b>")
+        for row in board[:3]:
+            lines.append(f"{row.get('rank')}. {esc(row.get('label') or row.get('name') or '?')} {pct(row.get('pnl_pct') or 0, 1)}")
+        if data.get("tournament_winner"):
+            lines.append(f"Vencedor: <b>{esc(data['tournament_winner'])}</b>")
+        lines.append("")
     closed = list(data.get("closed_trades") or [])
     if not closed:
         lines.append("<b>🔄 Operações</b>")

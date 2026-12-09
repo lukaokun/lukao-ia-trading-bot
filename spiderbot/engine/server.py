@@ -35,6 +35,11 @@ class App:
         self.failures: dict[str, list] = {}
         self.sockets = set()
 
+    def estado(self) -> dict:
+        data = self.runner.estado()
+        data["demo"] = False
+        return data
+
     def public(self) -> dict:
         data = self.runner.snapshot()
         data["logs"] = self.ring.snapshot()[-40:]
@@ -299,7 +304,13 @@ async def _http(writer, app: App, method, path, headers, body):
         await _send(writer, code, {"erro": msg})
         return
     if path == "/api/state" and method == "GET":
-        await _send(writer, 200, app.public())
+        await _send(writer, 200, _with_csrf(app, headers, app.public()))
+        return
+    if path == "/api/estado" and method == "GET":
+        await _send(writer, 200, _with_csrf(app, headers, app.estado()))
+        return
+    if path == "/api/paper" and method == "POST":
+        await _paper(writer, app, headers, body)
         return
     if path == "/api/control" and method == "POST":
         if not _same_origin(headers):
@@ -339,6 +350,48 @@ async def _login(writer, app, headers, body):
     secure = "; Secure" if app.settings.cookie_secure else ""
     cookie = f"{COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=604800{secure}"
     await _send(writer, 200, {"ok": True}, extra=[f"Set-Cookie: {cookie}"])
+
+
+def _csrf_token(secret: bytes, session: str) -> str:
+    return hmac.new(secret, b"csrf1." + session.encode(), hashlib.sha256).hexdigest()[:32]
+
+
+def _session_token(headers) -> str:
+    return _cookies(headers.get("cookie", "")).get(COOKIE, "")
+
+
+def _with_csrf(app, headers, data: dict) -> dict:
+    out = dict(data)
+    out["csrf"] = _csrf_token(app.secret, _session_token(headers))
+    return out
+
+
+def _csrf_ok(app, headers) -> bool:
+    given = headers.get("x-csrf") or ""
+    expect = _csrf_token(app.secret, _session_token(headers))
+    if len(given) != len(expect):
+        return False
+    return hmac.compare_digest(expect, given)
+
+
+async def _paper(writer, app, headers, body):
+    if not _same_origin(headers):
+        await _send(writer, 403, {"erro": "origem recusada"})
+        return
+    if not _csrf_ok(app, headers):
+        await _send(writer, 403, {"erro": "csrf"})
+        return
+    try:
+        payload = json.loads(body.decode("utf-8") or "{}")
+    except (UnicodeError, json.JSONDecodeError):
+        await _send(writer, 400, {"erro": "json inválido"})
+        return
+    if payload.get("confirm") is not True:
+        await _send(writer, 400, {"erro": "confirme a ação de paper"})
+        return
+    mint = str(payload.get("mint") or "")
+    ok, message = app.runner.request_paper(str(payload.get("op") or ""), mint)
+    await _send(writer, 200 if ok else 409, {"ok": ok, "mensagem": message})
 
 
 def _same_origin(headers) -> bool:

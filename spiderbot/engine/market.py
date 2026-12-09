@@ -92,11 +92,13 @@ class Market:
                 continue
             from .strategy import MemecoinMomentum
             # Import local para o market não exigir a estratégia nos testes de parse.
-            if MemecoinMomentum().hard_fail(snap, self.settings):
+            failed = MemecoinMomentum().hard_fail(snap, self.settings)
+            if failed and not _worth_deep(snap):
                 ready.append((snap, None))
                 self._remember(mint, 900)
                 continue
             deferred.append(snap)
+        deferred.sort(key=_deep_rank)
         checked = []
         for index, snap in enumerate(deferred):
             if index >= self.settings.max_rugchecks_per_scan:
@@ -176,6 +178,16 @@ class Market:
                 snap.sell_ok = False
                 snap.sell_reason = "sell test falhou"
                 return
+            if self.settings.goplus_enabled:
+                ok, why = self.goplus(snap.mint)
+                snap.goplus_ok = ok
+                snap.goplus_reason = "" if ok else why
+                if not ok:
+                    snap.sell_ok = False
+                    snap.sell_reason = "sell test falhou"
+                    return
+            else:
+                snap.goplus_ok = True
             if not self.settings.sell_test_enabled:
                 snap.sell_ok = True
                 snap.sell_reason = ""
@@ -187,6 +199,23 @@ class Market:
             if self.log:
                 self.log.warning("filtro profundo falhou: %s", type(exc).__name__)
             self._close_unchecked(snap, "relatório rugcheck indisponível")
+
+    def goplus(self, mint: str) -> tuple[bool, str]:
+        cached = self._cache_get(mint, "goplus")
+        if cached is not _MISS:
+            return cached
+        url = "https://api.gopluslabs.io/api/v1/solana/token_security?contract_addresses=" + urllib.parse.quote(mint)
+        try:
+            data = self.client.get_json(
+                url, max_bytes=80_000, fail_fast=True, timeout=self.settings.report_timeout_sec,
+            )
+        except Exception:
+            result = (False, "goplus indisponível")
+            self._cache_put(mint, "goplus", result, 120)
+            return result
+        result = parse_goplus(data, mint)
+        self._cache_put(mint, "goplus", result, 600 if result[0] else 180)
+        return result
 
     def sell_quote(self, snap: Snapshot) -> tuple[bool, str]:
         cached = self._cache_get(snap.mint, "sell")
@@ -313,6 +342,28 @@ class Market:
             self.seen.popitem(last=False)
 
 
+def _worth_deep(snap: Snapshot) -> bool:
+    """Tokens que as outras estratégias podem querer, mesmo fora do filtro de momentum."""
+    dex = (snap.dex_id or "").lower()
+    if dex in {"raydium", "pumpswap", "pump-amm", "raydium-clmm"}:
+        return True
+    age = snap.age_min
+    if age is not None and age <= 20 and (snap.buys_m5 or 0) >= 8 and (snap.liquidity_usd or 0) >= 1500:
+        return True
+    if age is not None and age >= 180 and snap.change_m5 is not None and snap.change_m5 <= -3 and (snap.liquidity_usd or 0) >= 15000:
+        return True
+    return False
+
+
+def _deep_rank(snap: Snapshot) -> int:
+    dex = (snap.dex_id or "").lower()
+    if dex in {"raydium", "pumpswap", "pump-amm", "raydium-clmm"}:
+        return 0
+    if snap.age_min is not None and snap.age_min <= 20:
+        return 1
+    return 2
+
+
 def _liquidity(pair: dict):
     liq = pair.get("liquidity")
     if not isinstance(liq, dict):
@@ -362,6 +413,7 @@ def parse_pair(pair: dict, now: float) -> Snapshot | None:
         change_h1=finite(change.get("h1")),
         age_min=age,
         pair_address=str(pair.get("pairAddress") or "")[:64],
+        dex_id=str(pair.get("dexId") or "")[:24],
         ts=now,
     )
 
@@ -408,6 +460,43 @@ class ReportFacts:
     rugged: bool = False
     insiders: int = 0
     creator_rugged: bool = False
+
+
+def parse_goplus(data, mint: str) -> tuple[bool, str]:
+    if not isinstance(data, dict) or str(data.get("code")) not in {"1", "1.0"}:
+        return False, "goplus indisponível"
+    result = data.get("result")
+    if not isinstance(result, dict):
+        return False, "goplus indisponível"
+    item = result.get(mint)
+    if not isinstance(item, dict):
+        for key, value in result.items():
+            if str(key).lower() == mint.lower() and isinstance(value, dict):
+                item = value
+                break
+    if not isinstance(item, dict):
+        return False, "goplus indisponível"
+    if _goplus_on(item.get("mintable")):
+        return False, "goplus mintable"
+    if _goplus_on(item.get("freezable")):
+        return False, "goplus freezable"
+    if _goplus_on(item.get("non_transferable")):
+        return False, "goplus não transferível"
+    fee = item.get("transfer_fee")
+    if isinstance(fee, dict):
+        for key in ("fee_rate", "pct", "transfer_fee_basis_points", "basis_points", "current_fee_rate"):
+            number = finite(fee.get(key))
+            if number is not None and number > 0:
+                return False, "goplus transfer fee"
+    return True, "ok"
+
+
+def _goplus_on(value) -> bool:
+    if isinstance(value, dict):
+        return str(value.get("status") or "0") == "1"
+    if isinstance(value, str):
+        return value == "1"
+    return False
 
 
 def parse_lp_locked(data) -> float | None:

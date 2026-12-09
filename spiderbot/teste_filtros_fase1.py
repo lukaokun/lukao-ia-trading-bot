@@ -82,6 +82,12 @@ class FakeClient:
     def get_json(self, url, max_bytes=1_000_000, timeout=None, fail_fast=False):
         self.urls.append(url)
         self.limits.append(max_bytes)
+        if "gopluslabs" in url:
+            mint = url.split("contract_addresses=")[-1].split("&")[0]
+            return {"code": 1, "message": "OK", "result": {mint: {
+                "mintable": {"status": "0"}, "freezable": {"status": "0"},
+                "non_transferable": "0", "transfer_fee": {},
+            }}}
         for key, value in self.routes.items():
             if key in url:
                 if isinstance(value, Exception):
@@ -115,6 +121,7 @@ def _armed(**overrides):
     snap.report_ok = True
     snap.insiders = 0
     snap.sell_ok = True
+    snap.goplus_ok = True
     snap.decimals = 6
     for key, value in overrides.items():
         setattr(snap, key, value)
@@ -331,9 +338,11 @@ class ConfigAndPanelTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             load_settings(env={"SPIDERBOT_RUGCHECK_MAX_BYTES": "900000"})
 
-    def test_mascotes_novos_sem_sair_de_oito(self):
+    def test_painel_segue_a_spec(self):
         html = (Path(__file__).resolve().parent / "engine" / "dashboard.html").read_text(encoding="utf-8")
-        for name in ("SELL", "LP", "CLUSTER", "DEV"):
+        for name in ("Scanner", "Analista", "Executor", "Risco", "Laboratório", "SIMULAÇÃO (PAPER)", "/api/estado"):
             self.assertIn(name, html)
+        self.assertIn("fonts.googleapis", html)
+        self.assertIn("ui-monospace", html)
         self.assertNotIn("three", html.lower())
-        self.assertEqual(html.count('["LIQ"'), 1)
+        self.assertLess(len(html.encode("utf-8")), 100_000)
