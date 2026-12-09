@@ -276,6 +276,7 @@ class Runner:
             "status": self.status,
             "last_error": self.last_error,
             "scans": self.scans,
+            "desk": self.state.desk_public(),
             "updated_at": now,
             "account": {
                 "cash": round(self.state.cash, 4),
