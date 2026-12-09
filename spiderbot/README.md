@@ -65,6 +65,13 @@ A senha **só** vem do ambiente, nunca de arquivo:
 | `SPIDERBOT_MAX_INSIDERS` | `0` | `graphInsidersDetected` acima disto é KILL. |
 | `SPIDERBOT_RUGCHECK_MAX_BYTES` | `300000` | Aborta o relatório completo acima disto. Máximo 300000. |
 | `SPIDERBOT_RUGCHECK_TIMEOUT` | `4` | Timeout do RugCheck profundo, em segundos. |
+| `SPIDERBOT_TOURNAMENT_CASH` | `100` | Capital paper de cada estratégia. |
+| `SPIDERBOT_TOURNAMENT_DAYS` | `6` | Duração do torneio. No fim congela e declara o vencedor. |
+| `SPIDERBOT_TUNE_HOURS` | `6` | De quanto em quanto tempo cada livro afina os próprios limites. |
+| `SPIDERBOT_GOPLUS` | `true` | Checagem extra GoPlus (mint, freeze, taxa, não transferível), com cache. |
+| `SPIDERBOT_PUMP_FEED` | `true` | Websocket público da pump.fun; se cair, passa a polling. |
+| `SPIDERBOT_SMART_WALLETS` | vazio | Carteiras extra, separadas por vírgula. |
+| `HELIUS_API_KEY` | vazio | Sem chave, a estratégia Smart não copia ninguém. |
 
 O exemplo versionado é `engine/config.example.json`. Copie se quiser ajustar filtro e risco:
 

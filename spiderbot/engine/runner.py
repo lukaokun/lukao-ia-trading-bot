@@ -10,6 +10,7 @@ from .config import paper_only
 from .risk import RiskEngine
 from .state import save_state
 from .strategy import MemecoinMomentum
+from .tournament import Params, annotate, consider, ensure, positions_of, public_view, remember_equity, store_positions, tune
 
 
 class Runner:
@@ -35,6 +36,9 @@ class Runner:
         self.last_risk = 0.0
         self.scans = 0
         self._last_save = 0.0
+        self.feed = None
+        self.smart = None
+        self._leader = ""
 
     def loop_blocking(self, sleep=None) -> None:
         """Roda numa thread. Acorda em fatias curtas para o processo parar rápido."""
@@ -65,9 +69,23 @@ class Runner:
         now = self.clock()
         mono = time.monotonic()
         with self.lock:
+            ensure(self.state, self.settings, now)
+        discovered = []
+        if self.smart:
+            self.smart.poll(now)
+            discovered = self._collect_discovered(now)
+        with self.lock:
+            self._store_discovered(discovered)
             paused = self.state.paused
             kill = self.state.kill
             mints = list(self.state.positions)
+            for book in self.state.tournament["books"]:
+                if book["name"] == "momentum":
+                    continue
+                for raw in book.get("positions") or []:
+                    mint = raw.get("mint")
+                    if mint and mint not in mints:
+                        mints.append(mint)
             scan_due = (
                 self.settings.enable_scan
                 and not paused
@@ -89,6 +107,7 @@ class Runner:
                 self._flatten(now, self.state.kill_reason or "kill_switch")
             if scan_due:
                 self._apply_scan(scanned, now)
+                self._apply_books(scanned, now)
                 self.last_scan = mono
                 self.scans += 1
                 self.log.info(
@@ -97,6 +116,10 @@ class Runner:
                     getattr(self.market.client, "ok", 0),
                     getattr(self.market.client, "err", 0),
                 )
+            self._mark_books(now)
+            self._tune_books(now)
+            self._tournament_notices(now)
+            self._sync_momentum()
             self._mark(now)
             if not self.state.kill and self.risk.kill_triggered(
                     self._equity_locked(), self.state.peak_equity, self.settings):
@@ -165,7 +188,18 @@ class Runner:
         equity = self._equity_locked()
         self.state.add_equity(now, equity)
 
+    def _params(self, book: dict) -> Params:
+        return Params(self.settings, book.get("params") or {})
+
+    def _momentum(self) -> dict:
+        ensure(self.state, self.settings, self.clock())
+        for book in self.state.tournament["books"]:
+            if book["name"] == "momentum":
+                return book
+        return self.state.tournament["books"][0]
+
     def _apply_quotes(self, quotes: dict, now: float) -> None:
+        params = self._params(self._momentum())
         for mint, pos in list(self.state.positions.items()):
             snap = quotes.get(mint)
             if snap is None:
@@ -178,10 +212,14 @@ class Runner:
                 pos.peak_price = snap.price
             pos.last_price = snap.price
             self.state.add_price(mint, now, snap.price)
-            reason, trailing = self.risk.exit_reason(pos, snap.price, snap.liquidity_usd, now, self.settings)
+            reason, trailing = self.risk.exit_reason(pos, snap.price, snap.liquidity_usd, now, params)
             pos.trailing_on = trailing
             if reason:
                 self._close(pos, snap.price, snap.liquidity_usd, reason, now)
+        for book in self.state.tournament["books"]:
+            if book["name"] == "momentum":
+                continue
+            self._mark_book_prices(book, quotes, now)
 
     def _apply_scan(self, scanned, now: float) -> None:
         for snap, deferred in scanned:
@@ -191,7 +229,7 @@ class Runner:
                     "score": 0, "approved": False, "reason": deferred,
                 })
                 continue
-            signal = self.strategy.evaluate(snap, self.settings)
+            signal = self.strategy.evaluate(snap, self._params(self._momentum()))
             self.state.add_signal({
                 "ts": now, "mint": signal.mint, "symbol": signal.symbol,
                 "score": signal.score, "approved": signal.approved, "reason": signal.reason,
@@ -204,15 +242,16 @@ class Runner:
             if now < self.state.cooldowns.get(snap.mint, 0):
                 continue
             equity = self._equity_locked()
+            params = self._params(self._momentum())
             size, why = self.risk.size_usd(
                 equity, self.state.cash, snap.liquidity_usd,
-                len(self.state.positions), self.state.exposure(), self.settings,
+                len(self.state.positions), self.state.exposure(), params,
             )
             if size <= 0:
                 self.log.info("entrada ignorada %s: %s", snap.symbol, why)
                 continue
             snap.ts = now
-            pos, trade = self.broker.open(snap, size, self.settings)
+            pos, trade = self.broker.open(snap, size, params)
             self.state.cash -= trade["notional_usd"]
             self.state.positions[pos.mint] = pos
             stored = _round_trade(trade)
@@ -224,6 +263,165 @@ class Runner:
     def _flatten(self, now: float, reason: str) -> None:
         for pos in list(self.state.positions.values()):
             self._close(pos, pos.last_price, pos.liquidity_entry, reason, now)
+        tour = self.state.tournament or {}
+        for book in tour.get("books") or []:
+            book["halt"] = True
+            if book.get("name") == "momentum":
+                continue
+            mapping = positions_of(book)
+            for pos in list(mapping.values()):
+                self._close_book(book, mapping, pos, pos.last_price, pos.liquidity_entry, reason, now)
+            store_positions(book, mapping)
+
+    def _apply_books(self, scanned, now: float) -> None:
+        tour = self.state.tournament
+        if not tour or tour.get("frozen"):
+            return
+        status = self.smart.status if self.smart else "sem chave Helius"
+        for book in tour["books"]:
+            if book["name"] == "momentum" or book.get("halt"):
+                continue
+            for snap, deferred in scanned:
+                if deferred or snap is None:
+                    continue
+                annotate(snap, now, self.feed, self.smart)
+                signal = consider(book, snap, self.settings, now, status)
+                if signal is None or not signal.approved:
+                    continue
+                self._open_book(book, snap, now)
+
+    def _open_book(self, book, snap, now: float) -> None:
+        mapping = positions_of(book)
+        if snap.mint in mapping:
+            return
+        if now < float(book.get("cooldowns", {}).get(snap.mint) or 0):
+            return
+        params = self._params(book)
+        equity = float(book.get("cash") or 0)
+        for pos in mapping.values():
+            equity += self.broker.mark_value(pos, pos.last_price, pos.liquidity_entry, params)
+        exposure = sum(pos.cost_usd for pos in mapping.values())
+        size, why = self.risk.size_usd(equity, book["cash"], snap.liquidity_usd, len(mapping), exposure, params)
+        if size <= 0:
+            return
+        snap.ts = now
+        pos, trade = self.broker.open(snap, size, params)
+        book["cash"] = float(book["cash"]) - trade["notional_usd"]
+        mapping[pos.mint] = pos
+        store_positions(book, mapping)
+        stored = _round_trade(trade)
+        stored["strategy"] = book["name"]
+        book.setdefault("trades", []).append(stored)
+        del book["trades"][:-40]
+        self.log.info("paper %s compra %s", book["name"], pos.symbol)
+
+    def _mark_book_prices(self, book, quotes, now: float) -> None:
+        mapping = positions_of(book)
+        params = self._params(book)
+        for mint, pos in list(mapping.items()):
+            snap = quotes.get(mint)
+            if snap is None:
+                pos.misses += 1
+                continue
+            pos.misses = 0
+            if snap.price > pos.peak_price:
+                pos.peak_price = snap.price
+            pos.last_price = snap.price
+            reason, trailing = self.risk.exit_reason(pos, snap.price, snap.liquidity_usd, now, params)
+            pos.trailing_on = trailing
+            if reason:
+                self._close_book(book, mapping, pos, snap.price, snap.liquidity_usd, reason, now)
+        store_positions(book, mapping)
+
+    def _close_book(self, book, mapping, pos, price, liquidity, reason, now) -> None:
+        params = self._params(book)
+        trade, proceeds = self.broker.close(pos, price, liquidity, reason, now, params)
+        book["cash"] = float(book.get("cash") or 0) + proceeds
+        mapping.pop(pos.mint, None)
+        book.setdefault("cooldowns", {})[pos.mint] = now + self.settings.cooldown_sec
+        stored = _round_trade(trade)
+        stored["strategy"] = book["name"]
+        book.setdefault("trades", []).append(stored)
+        del book["trades"][:-40]
+        self.log.info("paper %s venda %s %s", book["name"], pos.symbol, reason)
+
+    def _sync_momentum(self) -> None:
+        book = self._momentum()
+        book["cash"] = self.state.cash
+        book["initial"] = self.state.initial_cash
+        book["peak"] = max(float(book.get("peak") or 0), self.state.peak_equity)
+        book["positions"] = [pos.to_dict() for pos in list(self.state.positions.values())[:3]]
+        book["trades"] = [t for t in self.state.trades if isinstance(t, dict)][-40:]
+        book["equity"] = [p for p in self.state.equity if isinstance(p, dict)][-160:]
+
+    def _mark_books(self, now: float) -> None:
+        from .tournament import _marked
+        for book in self.state.tournament["books"]:
+            if book["name"] == "momentum":
+                continue
+            equity = _marked(book)
+            remember_equity(book, equity, now)
+            peak = float(book.get("peak") or equity)
+            if peak > 0 and (peak - equity) / peak * 100 >= self.settings.max_drawdown_pct > 0:
+                book["halt"] = True
+
+    def _tune_books(self, now: float) -> None:
+        if self.state.tournament.get("frozen"):
+            return
+        interval = self.settings.tune_hours * 3600
+        for book in self.state.tournament["books"]:
+            entry = tune(book, now, interval)
+            if entry and entry.get("changes"):
+                self.log.info("afinação %s: %s", book["name"], entry["reason"])
+
+    def _collect_discovered(self, now: float) -> list:
+        if not self.smart or not self.state.tournament:
+            return []
+        box = self.state.tournament.setdefault("seen_price", {})
+        found = []
+        for book in self.state.tournament["books"]:
+            for raw in book.get("positions") or []:
+                price = raw.get("last_price")
+                mint = raw.get("mint")
+                if mint and price:
+                    found.extend(self.smart.note_price(box, mint, float(price), now) or [])
+        return found
+
+    def _store_discovered(self, found: list) -> None:
+        if not self.smart or not found or not self.state.tournament:
+            return
+        disc = self.state.tournament.setdefault("discovered", [])
+        for addr in found:
+            if addr not in disc and addr not in self.smart.wallets and len(disc) < 8:
+                disc.append(addr)
+                self.smart.wallets.append(addr)
+
+    def _tournament_notices(self, now: float) -> None:
+        tour = self.state.tournament
+        from .tournament import _finish
+        _finish(tour, now)
+        ranked = public_view(tour, now, self.smart.status if self.smart else "sem chave Helius", self.feed.status if self.feed else "off")
+        leader = ranked.get("leader") or ""
+        if self._leader and leader and leader != self._leader and self.telegram:
+            text = f"🕷 <b>Líder</b>\n{leader} passou à frente no torneio paper."
+            self._safe_telegram(lambda: self.telegram.enqueue(text))
+        self._leader = leader
+        tour["leader"] = leader
+        if tour.get("frozen") and tour.get("winner") and not tour.get("announced") and self.telegram:
+            tour["announced"] = True
+            winner = tour.get("winner") or leader
+            text = f"🕷 <b>Torneio encerrado</b>\nVencedor paper: <b>{winner}</b>"
+            self._safe_telegram(lambda: self.telegram.enqueue(text))
+        if self.telegram:
+            from .telegram import lisbon_datetime
+            day = lisbon_datetime(now).strftime("%Y-%m-%d")
+            if tour.get("last_daily") and tour["last_daily"] != day:
+                lines = ["🕷 <b>Recap do torneio</b>", "<i>modo simulado</i>"]
+                for row in ranked["books"][:3]:
+                    lines.append(f"{row['rank']}. {row['label']} {row['pnl_pct']:+.1f}%")
+                text = "\n".join(lines)
+                self._safe_telegram(lambda: self.telegram.enqueue(text))
+            tour["last_daily"] = day
 
     def _close(self, pos, price, liquidity, reason, now) -> None:
         trade, proceeds = self.broker.close(pos, price, liquidity, reason, now, self.settings)
@@ -305,6 +503,12 @@ class Runner:
             "trades": list(reversed(self.state.trades[-20:])),
             "equity": self.state.equity[-300:],
             "chart": {"symbol": symbol, "mint": focus or "", "points": points[-240:], "markers": markers[-30:]},
+            "tournament": public_view(
+                self.state.tournament,
+                now,
+                self.smart.status if self.smart else "sem chave Helius",
+                self.feed.status if self.feed else "off",
+            ) if self.state.tournament else None,
         }
 
     def _safe_telegram(self, action) -> None:
@@ -382,6 +586,12 @@ class Runner:
             "warnings": warnings,
             "kill": self.state.kill,
             "uptime_sec": max(0.0, now - self.booted_at),
+            "tournament": public_view(
+                self.state.tournament, now,
+                self.smart.status if self.smart else "",
+                self.feed.status if self.feed else "",
+            )["books"][:3] if self.state.tournament else None,
+            "tournament_winner": (self.state.tournament or {}).get("winner") or "",
         })
         telegram.mark_summary_sent(now)
         self._safe_telegram(lambda: telegram.enqueue(text))

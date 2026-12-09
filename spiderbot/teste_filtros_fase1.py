@@ -82,6 +82,12 @@ class FakeClient:
     def get_json(self, url, max_bytes=1_000_000, timeout=None, fail_fast=False):
         self.urls.append(url)
         self.limits.append(max_bytes)
+        if "gopluslabs" in url:
+            mint = url.split("contract_addresses=")[-1].split("&")[0]
+            return {"code": 1, "message": "OK", "result": {mint: {
+                "mintable": {"status": "0"}, "freezable": {"status": "0"},
+                "non_transferable": "0", "transfer_fee": {},
+            }}}
         for key, value in self.routes.items():
             if key in url:
                 if isinstance(value, Exception):
@@ -115,6 +121,7 @@ def _armed(**overrides):
     snap.report_ok = True
     snap.insiders = 0
     snap.sell_ok = True
+    snap.goplus_ok = True
     snap.decimals = 6
     for key, value in overrides.items():
         setattr(snap, key, value)

@@ -1,0 +1,9 @@
+# Carteiras verificadas em 2026-12-09 no leaderboard público semanal da pump.fun.
+# GET https://frontend-api-v3.pump.fun/pnl-leaderboard?limit=8&period=weekly
+# Campo walletAddress, top 5 por PnL. Uma por linha. Linhas com # são ignoradas.
+# Para trocar, edite este arquivo ou use SPIDERBOT_SMART_WALLETS=addr1,addr2
+4UrFSCrGxgoCtCUBAEZq7ZmPK3Pczkxx7PwYnkBMi1KR
+Bmi9zf27MNN5pjCtyv2Y15TDQoYgcbcmPTxvEoQ6UwWs
+6hcX7fVMzeRpW3d7XhFsxYw2CuePfgSMmouZxSiNLj1U
+9BMzTpSo4URse1oN666pmexhdjpU1vA5p7LtroCFQdLU
+2QefNUdC4y6MBMbu7VDPaR8G7bwEaF9g9nfd7GvBkNm2

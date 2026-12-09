@@ -25,6 +25,7 @@ class BotState:
         self.peak_equity = float(cash)
         self.started_at = time.time()
         self.desk = {"seen": 0, "fills": 0, "kills": 0, "wins": 0, "losses": 0, "reasons": {}}
+        self.tournament = None
 
     def add_trade(self, trade: dict) -> None:
         self.trades.append(trade)
@@ -120,6 +121,7 @@ class BotState:
             "kill_reason": self.kill_reason,
             "peak_equity": self.peak_equity,
             "started_at": self.started_at,
+            "tournament": _export_tournament(self.tournament),
             "desk": {
                 "seen": int(self.desk.get("seen") or 0),
                 "fills": int(self.desk.get("fills") or 0),
@@ -175,7 +177,39 @@ class BotState:
                 state._count_signal(signal)
             for trade in state.trades:
                 state._count_trade(trade)
+        from .tournament import attach_tournament
+        attach_tournament(state, data.get("tournament"), fallback_cash)
         return state
+
+
+def _export_tournament(raw):
+    if not isinstance(raw, dict):
+        return None
+    books = []
+    for book in list((raw.get("books") or []))[:7]:
+        if not isinstance(book, dict):
+            continue
+        item = dict(book)
+        positions = item.get("positions") or []
+        item["positions"] = [pos.to_dict() if hasattr(pos, "to_dict") else pos for pos in list(positions)[:3]]
+        item["trades"] = [t for t in (item.get("trades") or []) if isinstance(t, dict)][-40:]
+        item["equity"] = [p for p in (item.get("equity") or []) if isinstance(p, dict)][-160:]
+        item["tunings"] = [t for t in (item.get("tunings") or []) if isinstance(t, dict)][-8:]
+        books.append(item)
+    return {
+        "started_at": raw.get("started_at"),
+        "days": raw.get("days"),
+        "winner": raw.get("winner") or "",
+        "frozen": bool(raw.get("frozen")),
+        "announced": bool(raw.get("announced")),
+        "leader": raw.get("leader") or "",
+        "last_daily": raw.get("last_daily") or "",
+        "helius": raw.get("helius") or "",
+        "pump": raw.get("pump") or "",
+        "discovered": [str(w) for w in (raw.get("discovered") or [])][:8],
+        "seen_price": dict(list((raw.get("seen_price") or {}).items())[:80]),
+        "books": books,
+    }
 
 
 def _reason_bucket(reason) -> str:
@@ -185,7 +219,7 @@ def _reason_bucket(reason) -> str:
         ("cluster", "cluster"), ("criador", "dev"), ("creator", "dev"),
         ("freeze", "freeze"), ("mint authority", "mint"), ("transfer fee", "taxa"),
         ("delegate", "extensão"), ("não transfer", "extensão"), ("nao transfer", "extensão"),
-        ("rugged", "rugged"),
+        ("goplus", "goplus"), ("rugged", "rugged"),
         ("liquidez", "liquidez"), ("rug", "rugcheck"), ("volume", "volume"),
         ("subiu", "momentum"), ("caindo", "momentum"), ("idade", "idade"),
         ("novo", "idade"), ("antigo", "idade"), ("market", "mcap"),

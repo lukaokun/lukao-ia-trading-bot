@@ -103,6 +103,8 @@ class MemecoinMomentum:
             return f"cluster de insiders {snap.insiders} acima de {settings.max_insiders}"
         if snap.creator_rugged:
             return "histórico do criador com rugs"
+        if getattr(settings, "goplus_enabled", False) and snap.goplus_ok is not True:
+            return snap.goplus_reason or "goplus indisponível"
         if settings.sell_test_enabled and snap.sell_ok is not True:
             return snap.sell_reason or "sell test falhou"
         return None

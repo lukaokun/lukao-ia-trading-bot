@@ -77,6 +77,13 @@ class Settings:
     max_insiders: int = 0
     rugcheck_max_bytes: int = 300_000
     report_timeout_sec: float = 4.0
+    tournament_cash: float = 100.0
+    tournament_days: int = 6
+    tune_hours: float = 6.0
+    goplus_enabled: bool = True
+    pump_feed_enabled: bool = True
+    helius_api_key: str = ""
+    smart_wallets: str = ""
     request_timeout_sec: float = 8.0
     http_retries: int = 3
     min_request_interval_sec: float = 1.1
@@ -103,11 +110,13 @@ _FLOATS = {
     "request_timeout_sec", "min_request_interval_sec",
     "sell_test_usd", "sell_test_max_impact_pct", "sell_test_timeout_sec",
     "jupiter_min_interval_sec", "min_lp_locked_pct", "report_timeout_sec",
+    "tournament_cash", "tune_hours",
 }
 _INTS = {"port", "min_txns_h1", "max_positions", "max_candidates_per_scan",
-         "max_rugchecks_per_scan", "http_retries", "max_insiders", "rugcheck_max_bytes"}
+         "max_rugchecks_per_scan", "http_retries", "max_insiders", "rugcheck_max_bytes",
+         "tournament_days"}
 _BOOLS = {"live_trading_enabled", "enable_scan", "require_rugcheck", "cookie_secure", "trust_proxy",
-          "sell_test_enabled"}
+          "sell_test_enabled", "goplus_enabled", "pump_feed_enabled"}
 
 _ENV = {
     "mode": "SPIDERBOT_MODE",
@@ -138,6 +147,13 @@ _ENV = {
     "max_insiders": "SPIDERBOT_MAX_INSIDERS",
     "rugcheck_max_bytes": "SPIDERBOT_RUGCHECK_MAX_BYTES",
     "report_timeout_sec": "SPIDERBOT_RUGCHECK_TIMEOUT",
+    "tournament_cash": "SPIDERBOT_TOURNAMENT_CASH",
+    "tournament_days": "SPIDERBOT_TOURNAMENT_DAYS",
+    "tune_hours": "SPIDERBOT_TUNE_HOURS",
+    "goplus_enabled": "SPIDERBOT_GOPLUS",
+    "pump_feed_enabled": "SPIDERBOT_PUMP_FEED",
+    "helius_api_key": "HELIUS_API_KEY",
+    "smart_wallets": "SPIDERBOT_SMART_WALLETS",
 }
 
 
@@ -158,6 +174,8 @@ def _coerce(name, value):
         return mode
     if name == "dashboard_password":
         return str(value)
+    if name in {"helius_api_key", "smart_wallets"}:
+        return str(value).strip()
     if name in {"host", "data_dir"}:
         text = str(value).strip()
         if not text:
@@ -209,6 +227,12 @@ def _validate(settings: Settings) -> Settings:
         raise ValueError("max_insiders fora de 0 a 500")
     if not 32_768 <= settings.rugcheck_max_bytes <= 300_000:
         raise ValueError("rugcheck_max_bytes tem de ficar entre 32768 e 300000")
+    if not 10 <= settings.tournament_cash <= 1000:
+        raise ValueError("tournament_cash tem de ficar entre 10 e 1000")
+    if not 1 <= settings.tournament_days <= 30:
+        raise ValueError("tournament_days tem de ficar entre 1 e 30")
+    if not 1 <= settings.tune_hours <= 48:
+        raise ValueError("tune_hours tem de ficar entre 1 e 48")
     return settings
 
 
