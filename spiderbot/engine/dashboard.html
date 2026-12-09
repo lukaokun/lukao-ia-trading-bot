@@ -7,17 +7,18 @@
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
-html,body{margin:0;background:#000;color:#e5e7eb}
-body{font:12px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+html,body{margin:0;height:100%;background:#000;color:#e5e7eb}
+body{height:100vh;overflow:hidden;font:12px/1.35 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
 button,input{font:inherit;color:inherit;background:#000;border:1px solid #1c1c1c;border-radius:4px}
 button{cursor:pointer;padding:2px 6px}
 button.on{color:#22c55e;border-color:#22c55e}
-h2{margin:0 0 4px;font-size:11px;font-weight:600;color:#6b7280;letter-spacing:.04em}
+h2{margin:0 0 4px;font-size:11px;font-weight:600;color:#6b7280;letter-spacing:.04em;display:flex;justify-content:space-between;gap:8px}
+h2 b{font-weight:500;color:#6b7280}
 .login{max-width:280px;margin:12vh auto;padding:12px;background:#0a0a0a;border:1px solid #1c1c1c;border-radius:4px}
 .login h1{font-size:14px;margin:0 0 8px}
 .err{color:#ef4444;min-height:1em}
 .banner{background:#1c1c1c;color:#e5e7eb;text-align:center;padding:3px 6px;font-size:11px}
-.app{padding:6px;display:flex;flex-direction:column;gap:6px}
+.app{height:100vh;min-height:0;padding:6px;display:flex;flex-direction:column;gap:6px}
 header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
 .brand b{font-size:13px;color:#fff}
 .sub{color:#6b7280;font-size:11px}
@@ -28,19 +29,24 @@ header{display:flex;justify-content:space-between;gap:12px;align-items:flex-star
 .tape{display:flex;gap:14px;overflow:auto;color:#e5e7eb}
 .tape .up{color:#22c55e}
 .tape .dn{color:#ef4444}
-.desk{display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:6px}
-.panel{background:#0a0a0a;border:1px solid #1c1c1c;border-radius:4px;padding:6px;min-width:0;overflow:auto}
+.desk{flex:1;min-height:0;display:grid;gap:6px;grid-template-columns:minmax(520px,1.4fr) minmax(0,1.25fr) minmax(250px,.95fr);grid-template-rows:minmax(0,1fr) minmax(176px,.48fr);grid-template-areas:"agents focus watch" "pos flow holders"}
+#btAviso:empty,#bt:empty{display:none}
+#btAviso,#bt{margin:0}
+.panel{background:#0a0a0a;border:1px solid #1c1c1c;border-radius:4px;padding:6px;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column}
 .agents{grid-area:agents}
 .focus{grid-area:focus}
 .watch{grid-area:watch}
 .pos{grid-area:pos}
 .flow{grid-area:flow}
 .holders{grid-area:holders}
-.desk{grid-template-areas:"agents focus watch" "pos flow holders"}
-table{width:100%;border-collapse:collapse}
-th,td{padding:2px 4px;white-space:nowrap}
+#sales,#watch,#torneio,#pos{flex:1;min-height:0;overflow:auto}
+table{width:100%;border-collapse:collapse;table-layout:fixed}
+th,td{padding:2px 4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 th{color:#6b7280;font-weight:500;text-align:left}
-td.num,th.num{text-align:right}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.av{display:inline-flex;width:14px;height:14px;border-radius:50%;align-items:center;justify-content:center;font-size:9px;color:#000;line-height:1}
+tr.in{animation:rowin .7s ease}
+@keyframes rowin{from{background:#132016}to{background:transparent}}
 tr:nth-child(even){background:#111}
 tr.hot{background:#2a1010}
 tr.flash{outline:1px solid #22c55e}
@@ -56,28 +62,31 @@ tr[role="button"]{cursor:pointer}
 .sum{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:4px}
 .sum b{color:#fff}
 canvas{width:100%;display:block;background:#000}
-.chart{height:210px}
-.mini{height:72px}
-.minis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:6px}
+.grow{flex:1;min-height:120px;position:relative}
+.chart{position:absolute;inset:0;width:100%;height:100%}
+.flow canvas{flex:1;height:100%;min-height:80px}
+.mini{height:64px}
+.minis{flex:0 0 auto;display:grid;grid-template-columns:1fr 1fr 1fr;gap:6px;margin-top:6px}
 .tabs{display:flex;gap:4px;margin-bottom:4px}
-.rowbtns button{padding:0 4px;font-size:10px}
+.rowbtns{overflow:visible;text-overflow:clip}
+.rowbtns button{padding:0 5px;font-size:10px}
 .drawer{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;justify-content:flex-end}
 .drawer[hidden]{display:none}
 .sheet{width:min(420px,100%);height:100%;overflow:auto;background:#0a0a0a;border-left:1px solid #1c1c1c;padding:10px}
 .step{border-top:1px solid #1c1c1c;padding:4px 0}
 .tools{display:flex;gap:4px;flex-wrap:wrap}
 @media (max-width:760px){
-  .desk{display:flex;flex-direction:column}
-  .pos{order:1}
-  .focus{order:2}
-  .watch{order:3}
-  .agents{order:4}
-  .flow{order:5}
-  .holders{order:6}
+  body{height:auto;overflow:auto}
+  .app{height:auto;min-height:100vh}
+  .desk{display:flex;flex-direction:column;flex:none}
+  .pos{order:1}.focus{order:2}.watch{order:3}.agents{order:4}.flow{order:5}.holders{order:6}
+  .grow{height:220px;flex:none;min-height:220px}
+  .opt{display:none}
+  #pos table{table-layout:auto}
   .big b{font-size:28px}
   .minis{grid-template-columns:1fr}
 }
-@media (prefers-reduced-motion:reduce){tr.flash{outline:none}}
+@media (prefers-reduced-motion:reduce){tr.flash,tr.in{animation:none;outline:none}}
 </style>
 </head>
 <body>
@@ -107,14 +116,14 @@ canvas{width:100%;display:block;background:#000}
   <div class="tape" id="tape"></div>
   <div class="desk">
     <section class="panel agents">
-      <h2>Agentes</h2>
+      <h2>Agentes <b id="agN"></b></h2>
       <table id="agents"></table>
-      <h2>Time &amp; sales</h2>
+      <h2>Time &amp; sales <b id="saN"></b></h2>
       <div id="sales"></div>
     </section>
     <section class="panel focus">
       <div class="sum" id="sum"></div>
-      <canvas class="chart" id="chart"></canvas>
+      <div class="grow"><canvas class="chart" id="chart"></canvas></div>
       <div class="minis">
         <div><h2>Equity</h2><canvas class="mini" id="eq"></canvas></div>
         <div><h2>Drawdown</h2><canvas class="mini" id="dd"></canvas></div>
@@ -123,7 +132,7 @@ canvas{width:100%;display:block;background:#000}
     </section>
     <section class="panel watch">
       <div class="tabs">
-        <button type="button" id="tabW" class="on">Watchlist</button>
+        <button type="button" id="tabW" class="on">Watchlist <b id="waN"></b></button>
         <button type="button" id="tabT">Torneio</button>
       </div>
       <div id="watch"></div>
@@ -132,7 +141,7 @@ canvas{width:100%;display:block;background:#000}
       <div class="minis" id="majors"></div>
     </section>
     <section class="panel pos">
-      <h2>Posições abertas</h2>
+      <h2>Posições abertas <b id="poN"></b></h2>
       <div id="pos"></div>
     </section>
     <section class="panel flow">
@@ -160,7 +169,22 @@ const usd=(n)=>ok(n)?(n<0?"-":"")+"$"+Math.abs(+n).toLocaleString("en-US",{minim
 const px=(n)=>ok(n)?(+n).toLocaleString("en-US",{maximumFractionDigits:8}):D;
 const pct=(n)=>ok(n)?((n>0?"+":"")+Number(n).toLocaleString("en-US",{maximumFractionDigits:2})+"%"):D;
 const hora=(t)=>t?new Date(t*1000).toLocaleTimeString("pt-PT",{timeZone:"Europe/Lisbon",hour:"2-digit",minute:"2-digit",second:"2-digit"}):D;
-const mc=(n)=>Number.isFinite(+n)?(n>=1e6?"$"+(n/1e6).toFixed(2)+"M":n>=1e3?"$"+(n/1e3).toFixed(1)+"k":usd(n)):D;
+const mc=(n)=>ok(n)?(n>=1e6?"$"+(n/1e6).toFixed(2)+"M":n>=1e3?"$"+(n/1e3).toFixed(1)+"k":usd(n)):D;
+const seen={sales:null,watch:null,agents:null};
+function cols(table, widths){
+  const cg=el("colgroup");
+  widths.forEach(w=>{const c=document.createElement("col"); if(w) c.style.width=w; cg.appendChild(c)});
+  table.appendChild(cg);
+}
+function avatar(sym){
+  const s=el("span","av",(sym||"?").slice(0,1));
+  const pal=["#22c55e","#ef4444","#d97706","#9ca3af"];
+  let h=0; const t=sym||"?";
+  for(let i=0;i<t.length;i++) h=(h*33+t.charCodeAt(i))>>>0;
+  s.style.background=pal[h%pal.length];
+  return s;
+}
+function isNew(kind, key){const bag=seen[kind]; return !!(bag && !bag.has(key))}
 function el(t,c,txt){const n=document.createElement(t);if(c)n.className=c;if(txt!=null)n.textContent=txt;return n}
 function cls(n){return !ok(n)?"":n<0?"dn":"up"}
 function render(s){
@@ -207,18 +231,26 @@ function tape(rows){
 }
 function agents(rows){
   const table=$("agents"); table.replaceChildren();
-  const head=el("tr"); ["","nome","última ação","hora"].forEach(n=>head.appendChild(el("th",null,n)));
+  cols(table,["22px","108px","","76px"]);
+  const head=el("tr"); ["","nome","última ação","hora"].forEach((n,i)=>head.appendChild(el("th",i===3?"num":"",n)));
   table.appendChild(head);
+  const next=new Set();
+  const running=rows.filter(a=>a.last||a.verb).length;
+  $("agN").textContent=running+" running";
   rows.forEach(a=>{
+    const key=(a.id||"")+"|"+(a.last||"")+"|"+(a.ts||"");
+    next.add(key);
     const tr=el("tr"); tr.dataset.agent=a.id;
     if(a.verb==="kill") tr.classList.add("hot");
+    if(!reduce && isNew("agents", key)) tr.classList.add("in");
     const dot=el("td"); const i=el("i","dot "+(a.verb==="pass"?"g":a.verb==="kill"?"r":a.verb==="block"?"a":"")); dot.appendChild(i);
-    tr.append(dot, el("td",null,a.name||D), el("td",null,a.last||D), el("td","num",a.ts?hora(a.ts):D));
+    tr.append(dot, el("td","clip",a.name||D), el("td","clip",a.last||D), el("td","num",a.ts?hora(a.ts):D));
     tr.tabIndex=0; tr.setAttribute("role","button");
     tr.addEventListener("click",()=>openAgent(a.id));
     tr.addEventListener("keydown",ev=>{if(ev.key==="Enter"||ev.key===" "){ev.preventDefault();openAgent(a.id)}});
     table.appendChild(tr);
   });
+  seen.agents=next;
 }
 function runFlash(){
   if(reduce||!flashQ.length) return;
@@ -229,18 +261,26 @@ function runFlash(){
 }
 function sales(rows){
   const box=$("sales"); box.replaceChildren();
+  const list=(rows||[]).slice(0,12);
+  $("saN").textContent=list.length?list.length+" prints":"";
   const table=el("table");
-  const head=el("tr"); ["hora","token","lado","preço","%"].forEach(n=>head.appendChild(el("th",n==="preço"||n==="%"?"num":"",n)));
+  cols(table,["76px","","62px","84px","64px"]);
+  const head=el("tr"); ["hora","token","lado","preço","%"].forEach((n,i)=>head.appendChild(el("th",i>=3?"num":"",n)));
   table.appendChild(head);
-  if(!rows.length){const tr=el("tr"); tr.appendChild(el("td",null,D)); table.appendChild(tr)}
-  rows.slice(0,12).forEach(t=>{
+  if(!list.length){const tr=el("tr"); tr.appendChild(el("td",null,D)); table.appendChild(tr)}
+  const next=new Set();
+  list.forEach(t=>{
+    const key=(t.t||"")+"|"+(t.symbol||"")+"|"+(t.side||"");
+    next.add(key);
     const tr=el("tr");
+    if(!reduce && isNew("sales", key)) tr.classList.add("in");
     const side=t.side==="buy"?"compra":t.side==="sell"?"venda":D;
-    tr.append(el("td",null,hora(t.t)), el("td",null,t.symbol||D), el("td",t.side==="buy"?"up":t.side==="sell"?"dn":"",side), el("td","num",px(t.price)), el("td","num "+cls(t.pct),pct(t.pct)));
+    tr.append(el("td",null,hora(t.t)), el("td","clip",t.symbol||D), el("td",t.side==="buy"?"up":t.side==="sell"?"dn":"",side), el("td","num",px(t.price)), el("td","num "+cls(t.pct),pct(t.pct)));
     tr.tabIndex=0; tr.setAttribute("role","button");
     tr.addEventListener("click",()=>openTrade(t));
     table.appendChild(tr);
   });
+  seen.sales=next;
   box.appendChild(table);
 }
 function focus(s){
@@ -258,22 +298,30 @@ function focus(s){
 function watch(s){
   const box=$("watch"); if(box.hidden) return;
   box.replaceChildren();
-  const rows=s.watch||[];
+  const rows=(s.watch||[]).slice(0,10);
+  $("waN").textContent=rows.length?rows.length+" live":"";
   if(!rows.length){box.appendChild(el("p","dim",D)); return}
   const table=el("table");
+  cols(table,["20px","30%","24%","16%","52px","28px"]);
+  const next=new Set();
   rows.forEach(r=>{
+    const key=r.mint||r.symbol||"";
+    next.add(key);
     const tr=el("tr");
+    if(!reduce && isNew("watch", key)) tr.classList.add("in");
     const sc=ok(r.score)?+r.score:null;
     const tone=sc==null?"":sc>=70?"up":sc>=50?"am":"dn";
+    const ico=el("td"); ico.appendChild(avatar(r.symbol));
     const spark=el("td");
     if((r.spark||[]).filter(n=>Number.isFinite(+n)).length>=2){const c=el("canvas","spark"); spark.appendChild(c); c._ys=r.spark}
     else spark.textContent=D;
-    tr.append(el("td",null,(r.symbol||"?").slice(0,1)), el("td",null,r.symbol||D), el("td","num",px(r.px)), el("td","num "+cls(r.ch),pct(r.ch)), spark, el("td","num "+tone,sc==null?D:String(Math.round(sc))));
+    tr.append(ico, el("td","clip",r.symbol||D), el("td","num",px(r.px)), el("td","num "+cls(r.ch),pct(r.ch)), spark, el("td","num "+tone,sc==null?D:String(Math.round(sc))));
     tr.tabIndex=0; tr.setAttribute("role","button");
     const go=()=>{pick=r.mint||""; focus(state)};
     tr.addEventListener("click",go);
     table.appendChild(tr);
   });
+  seen.watch=next;
   box.appendChild(table);
   box.querySelectorAll("canvas.spark").forEach(c=>sparkline(c, c._ys||[]));
 }
@@ -314,14 +362,16 @@ function majors(rows){
 }
 function positions(rows){
   const box=$("pos"); box.replaceChildren();
+  $("poN").textContent=rows.length?rows.length+" open":"";
   const table=el("table");
-  const head=el("tr"); ["token","entrada","atual","%","stop","tempo",""].forEach(n=>head.appendChild(el("th",null,n)));
+  cols(table,["","72px","64px","56px","72px","48px","112px"]);
+  const head=el("tr"); ["token","entrada","atual","%","stop","tempo",""].forEach((n,i)=>head.appendChild(el("th",(i===1||i===5?"opt ":"")+(i>0&&i<6?"num":""),n)));
   table.appendChild(head);
   if(!rows.length){const tr=el("tr"); tr.appendChild(el("td",null,D)); table.appendChild(tr)}
   rows.forEach(p=>{
     const tr=el("tr");
     const age=Number.isFinite(+p.age_min)?p.age_min+"m":D;
-    tr.append(el("td",null,(p.symbol||D)+(p.book&&p.book!=="momentum"?" · "+p.book:"")), el("td","num",px(p.entry)), el("td","num",px(p.last)), el("td","num "+cls(p.pct),pct(p.pct)), el("td","num",px(p.stop)), el("td","num",age));
+    tr.append(el("td","clip",(p.symbol||D)+(p.book&&p.book!=="momentum"?" · "+p.book:"")), el("td","num opt",px(p.entry)), el("td","num",px(p.last)), el("td","num "+cls(p.pct),pct(p.pct)), el("td","num",px(p.stop)), el("td","num opt",age));
     const act=el("td","rowbtns");
     const sell=el("button",null,"Vender"); sell.type="button"; sell.onclick=()=>paper("vender",p);
     const stop=el("button",null,"Stop"); stop.type="button"; stop.onclick=()=>paper("stop",p);
@@ -372,13 +422,38 @@ function sizeCanvas(c){
   const g=c.getContext("2d"); g.setTransform(dpr,0,0,dpr,0,0); g.clearRect(0,0,w,h);
   return {g,w,h};
 }
+function tickFmt(v){
+  if(!Number.isFinite(v)) return "";
+  const a=Math.abs(v);
+  if(a>=1000) return v.toFixed(0);
+  if(a>=1) return v.toFixed(2);
+  return v.toFixed(4);
+}
+function axis(g,w,h,min,max,pad){
+  const n=h<100?2:4;
+  g.font="10px ui-monospace,Menlo,monospace";
+  g.textAlign="left";
+  g.lineWidth=1;
+  for(let i=0;i<n;i++){
+    const y=pad.t+(n===1?0:i/(n-1))*(h-pad.t-pad.b);
+    g.strokeStyle="#1c1c1c";
+    g.beginPath(); g.moveTo(pad.l,y); g.lineTo(w-pad.r,y); g.stroke();
+    g.fillStyle="#6b7280";
+    g.fillText(tickFmt(max-(n===1?0:i/(n-1))*(max-min)), w-pad.r+2, Math.min(h-2,Math.max(9,y+3)));
+  }
+}
 function line(c, ys, color){
   const {g,w,h}=sizeCanvas(c);
   const data=ys.filter(n=>Number.isFinite(n));
   if(data.length<2){g.fillStyle="#6b7280"; g.fillText(D,4,14); return}
-  const min=Math.min(...data), max=Math.max(...data);
+  const min=Math.min(...data), max=Math.max(...data), pad={l:2,r:h<100?34:42,t:4,b:4};
+  axis(g,w,h,min,max,pad);
   g.beginPath(); g.strokeStyle=color; g.lineWidth=1;
-  data.forEach((v,i)=>{const x=2+(i/(data.length-1))*(w-4); const y=h-4-((v-min)/(max-min||1))*(h-8); i?g.lineTo(x,y):g.moveTo(x,y)});
+  data.forEach((v,i)=>{
+    const x=pad.l+(i/(data.length-1))*(w-pad.l-pad.r);
+    const y=pad.t+((max-v)/(max-min||1))*(h-pad.t-pad.b);
+    i?g.lineTo(x,y):g.moveTo(x,y);
+  });
   g.stroke();
 }
 function drawPrice(c, points, lv){
@@ -386,10 +461,13 @@ function drawPrice(c, points, lv){
   const pts=(points||[]).filter(p=>Number.isFinite(+p.p));
   if(pts.length<2){g.fillStyle="#6b7280"; g.fillText(D,4,14); return}
   const ys=pts.map(p=>+p.p);
-  const extra=[lv.entry,lv.stop,lv.target].filter(n=>Number.isFinite(+n));
-  const min=Math.min(...ys,...extra), max=Math.max(...ys,...extra);
-  const x=(i)=>4+(i/(pts.length-1))*(w-8);
-  const y=(v)=>h-8-((v-min)/(max-min||1))*(h-16);
+  const extra=[lv.entry,lv.stop,lv.target].filter(n=>ok(n)).map(Number);
+  let min=Math.min(...ys,...extra), max=Math.max(...ys,...extra);
+  if(min===max){min-=Math.abs(min)*0.01||0.01; max+=Math.abs(max)*0.01||0.01}
+  const pad={l:4,r:52,t:8,b:16};
+  axis(g,w,h,min,max,pad);
+  const xAt=(i,n)=>pad.l+(i/(n-1||1))*(w-pad.l-pad.r);
+  const y=(v)=>pad.t+((max-v)/(max-min))*(h-pad.t-pad.b);
   const bars=[];
   pts.forEach(p=>{
     const t=Math.floor(+p.t/60)*60, v=+p.p;
@@ -397,64 +475,86 @@ function drawPrice(c, points, lv){
     if(!b||b.t!==t) bars.push({t,o:v,h:v,l:v,c:v});
     else {b.h=Math.max(b.h,v); b.l=Math.min(b.l,v); b.c=v}
   });
-  if(bars.length>=3 && bars.some(b=>b.h!==b.l)){
-    const bw=Math.max(2,(w-8)/bars.length-1);
+  const ohlc=bars.length>=2 && bars.some(b=>b.h!==b.l);
+  if(ohlc){
+    const bw=Math.max(2,(w-pad.l-pad.r)/bars.length-1);
     bars.forEach((b,i)=>{
-      const cx=4+((i+.5)/bars.length)*(w-8);
+      const cx=pad.l+((i+.5)/bars.length)*(w-pad.l-pad.r);
       g.strokeStyle=b.c>=b.o?"#22c55e":"#ef4444";
       g.beginPath(); g.moveTo(cx,y(b.h)); g.lineTo(cx,y(b.l)); g.stroke();
       g.fillStyle=g.strokeStyle;
       const top=y(Math.max(b.o,b.c)), bot=y(Math.min(b.o,b.c));
       g.fillRect(cx-bw/2, top, bw, Math.max(1,bot-top));
     });
-  } else line(c, ys, "#e5e7eb");
-  [["#6b7280",lv.entry],["#ef4444",lv.stop],["#22c55e",lv.target]].forEach(([color,v])=>{
-    if(!Number.isFinite(+v)) return;
-    g.setLineDash([3,3]); g.strokeStyle=color; g.beginPath(); g.moveTo(0,y(v)); g.lineTo(w,y(v)); g.stroke(); g.setLineDash([]);
+  } else {
+    g.beginPath(); g.strokeStyle="#e5e7eb";
+    pts.forEach((p,i)=>{const x=xAt(i,pts.length), yy=y(+p.p); i?g.lineTo(x,yy):g.moveTo(x,yy)});
+    g.stroke();
+  }
+  [["entrada","#9ca3af",lv.entry],["stop","#ef4444",lv.stop],["alvo","#22c55e",lv.target]].forEach(([name,color,v])=>{
+    if(!ok(v)) return;
+    const yy=Math.max(pad.t+8, Math.min(h-pad.b-2, y(+v)));
+    g.setLineDash([3,3]); g.strokeStyle=color;
+    g.beginPath(); g.moveTo(pad.l,yy); g.lineTo(w-pad.r,yy); g.stroke();
+    g.setLineDash([]);
+    g.fillStyle=color; g.textAlign="right";
+    g.fillText(name, w-pad.r-4, yy-2);
+    g.textAlign="left";
   });
-  c._pts=pts.map((p,i)=>[x(i),y(+p.p),p]); c._box={w,h};
+  g.fillStyle="#6b7280";
+  if(pts[0].t) g.fillText(hora(pts[0].t), pad.l, h-2);
+  if(pts.length>1 && pts[pts.length-1].t){g.textAlign="right"; g.fillText(hora(pts[pts.length-1].t), w-pad.r, h-2); g.textAlign="left"}
+  c._pts=pts.map((p,i)=>[ohlc?pad.l+((bars.findIndex(b=>b.t===Math.floor(+p.t/60)*60)+.5)/bars.length)*(w-pad.l-pad.r):xAt(i,pts.length), y(+p.p), p]);
+  c._box={w,h};
 }
-function drawEq(c, rows){
-  line(c, rows.map(r=>+r.e), "#60a5fa");
-}
+function drawEq(c, rows){line(c, rows.map(r=>+r.e).filter(Number.isFinite), "#60a5fa")}
 function drawDd(c, rows){
   const {g,w,h}=sizeCanvas(c);
   let peak=0; const ys=[];
-  rows.forEach(r=>{const e=+r.e; if(!Number.isFinite(e))return; peak=Math.max(peak,e); ys.push(peak? (peak-e)/peak*100 : 0)});
+  rows.forEach(r=>{const e=+r.e; if(!Number.isFinite(e))return; peak=Math.max(peak,e); ys.push(peak?(peak-e)/peak*100:0)});
   if(ys.length<2){g.fillStyle="#6b7280"; g.fillText(D,4,14); return}
-  const max=Math.max(...ys,0.01);
+  const max=Math.max(...ys,0.01), pad={l:2,r:h<100?32:36,t:4,b:4};
+  axis(g,w,h,0,max,pad);
   g.beginPath();
-  ys.forEach((v,i)=>{const x=2+(i/(ys.length-1))*(w-4); const y=4+(v/max)*(h-8); i?g.lineTo(x,y):g.moveTo(x,y)});
-  g.lineTo(w-2,h-2); g.lineTo(2,h-2); g.closePath();
-  g.fillStyle="#ef4444"; g.globalAlpha=.35; g.fill(); g.globalAlpha=1;
+  ys.forEach((v,i)=>{const x=pad.l+(i/(ys.length-1))*(w-pad.l-pad.r); const y=pad.t+(v/max)*(h-pad.t-pad.b); i?g.lineTo(x,y):g.moveTo(x,y)});
+  g.lineTo(w-pad.r,h-pad.b); g.lineTo(pad.l,h-pad.b); g.closePath();
+  g.fillStyle="#ef4444"; g.globalAlpha=.45; g.fill(); g.globalAlpha=1;
 }
-function drawPnl(c, sales){
+function drawPnl(c, salesRows){
   const {g,w,h}=sizeCanvas(c);
   const days={};
-  (sales||[]).forEach(t=>{
-    if(!Number.isFinite(+t.pnl)||!t.t) return;
+  (salesRows||[]).forEach(t=>{
+    if(!ok(t.pnl)||!t.t) return;
     const d=new Date(t.t*1000).toLocaleDateString("en-CA",{timeZone:"Europe/Lisbon"});
     days[d]=(days[d]||0)+(+t.pnl);
   });
   const keys=Object.keys(days);
   if(!keys.length){g.fillStyle="#6b7280"; g.fillText(D,4,14); return}
   const max=Math.max(...keys.map(k=>Math.abs(days[k])),0.01);
-  const bw=Math.max(3,(w-8)/keys.length-2);
+  const pad={l:4,r:36,t:8,b:14};
+  axis(g,w,h,-max,max,pad);
+  const mid=pad.t+0.5*(h-pad.t-pad.b);
+  g.strokeStyle="#1c1c1c"; g.beginPath(); g.moveTo(pad.l,mid); g.lineTo(w-pad.r,mid); g.stroke();
+  const bw=Math.max(3,(w-pad.l-pad.r)/keys.length-2);
   keys.forEach((k,i)=>{
-    const v=days[k]; const bh=Math.abs(v)/max*(h-10);
+    const v=days[k]; const bh=Math.abs(v)/max*(h-pad.t-pad.b)/2;
     g.fillStyle=v>=0?"#22c55e":"#ef4444";
-    g.fillRect(4+i*(bw+2), v>=0?h/2-bh:h/2, bw, bh);
+    g.fillRect(pad.l+i*(bw+2), v>=0?mid-bh:mid, bw, bh);
+    g.fillStyle="#6b7280"; g.fillText(k.slice(5), pad.l+i*(bw+2), h-2);
   });
 }
 function drawFlow(c, rows){
   const {g,w,h}=sizeCanvas(c);
   if(!rows.length){g.fillStyle="#6b7280"; g.fillText(D,4,14); return}
   const max=Math.max(...rows.map(r=>Math.max(+r.buy||0,+r.sell||0)),0.01);
-  const bw=Math.max(3,(w-8)/rows.length-2);
+  const pad={l:4,r:36,t:6,b:4};
+  axis(g,w,h,0,max,pad);
+  const bw=Math.max(3,(w-pad.l-pad.r)/rows.length-2);
   rows.forEach((r,i)=>{
-    const x=4+i*(bw+2);
-    g.fillStyle="#22c55e"; g.fillRect(x, h-4-((+r.buy||0)/max)*(h-8), bw/2, ((+r.buy||0)/max)*(h-8));
-    g.fillStyle="#ef4444"; g.fillRect(x+bw/2, h-4-((+r.sell||0)/max)*(h-8), bw/2, ((+r.sell||0)/max)*(h-8));
+    const x=pad.l+i*(bw+2);
+    const bh=(v)=>((+v||0)/max)*(h-pad.t-pad.b);
+    g.fillStyle="#22c55e"; g.fillRect(x, h-pad.b-bh(r.buy), bw/2, bh(r.buy));
+    g.fillStyle="#ef4444"; g.fillRect(x+bw/2, h-pad.b-bh(r.sell), bw/2, bh(r.sell));
   });
 }
 $("chart").addEventListener("pointermove",ev=>{
