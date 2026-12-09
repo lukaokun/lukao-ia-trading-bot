@@ -78,50 +78,95 @@ class FormatTests(unittest.TestCase):
         text = format_summary({
             "period_start": datetime(2026, 12, 8, 22, 0, tzinfo=timezone.utc).timestamp(),
             "period_end": datetime(2026, 12, 8, 23, 0, tzinfo=timezone.utc).timestamp(),
-            "opened": 2,
-            "closed": 1,
-            "wins": 1,
-            "losses": 0,
             "pnl_period": 1.2,
             "pnl_total": 3.4,
             "equity": 103.4,
             "initial": 100,
-            "drawdown_pct": 1.2,
+            "drawdown_pct": 0.9,
+            "kill": False,
+            "closed_trades": [
+                {"symbol": "BONK", "pnl_usd": 0.5, "pnl_pct": 4.1, "reason": "take_profit"},
+                {"symbol": "WIF", "pnl_usd": 0.2, "pnl_pct": 1.8, "reason": "trailing_stop"},
+                {"symbol": "POPCAT", "pnl_usd": -0.2, "pnl_pct": -2.0, "reason": "stop_loss"},
+                {"symbol": "BO<NK>", "pnl_usd": 0.1, "pnl_pct": 1.0, "reason": "manual"},
+            ],
             "positions": [{
-                "symbol": "BO<NK>",
-                "entry": 0.000012,
-                "last": 0.000013,
-                "pnl_usd": 0.4,
+                "symbol": "MEW",
+                "entry": 0.0091,
+                "last": 0.0094,
+                "pnl_pct": 3.2,
             }],
             "errors": 0,
             "warnings": 1,
-            "uptime_sec": 3 * 3600 + 12 * 60,
+            "uptime_sec": 5 * 3600 + 12 * 60,
         })
-        self.assertIn("Modo: paper", text)
-        self.assertIn("Período: 08/12 22:00 – 08/12 23:00 (Lisboa)", text)
-        self.assertIn("Abertas: 2 · Fechadas: 1", text)
-        self.assertIn("Vitórias: 1 · Derrotas: 0", text)
-        self.assertIn("PnL do período: +1,20 US$", text)
-        self.assertIn("PnL realizado total: +3,40 US$", text)
-        self.assertIn("Capital: 103,40 US$ / início 100,00 US$", text)
-        self.assertIn("Drawdown: 1,2%", text)
+        self.assertIn("🕷 <b>SPIDERBOT</b>  ·  <i>resumo 22h–23h</i>", text)
+        self.assertIn("<i>modo simulado</i>", text)
+        self.assertIn("<b>💰 $103,40</b>   🟢 <b>+3,40%</b> total", text)
+        self.assertIn("<i>nesta hora:</i> <b>+$1,20</b>", text)
+        self.assertIn("<b>🔄 Operações</b>  ·  3 ✅  1 ❌  ·  75%", text)
         self.assertIn("BO&lt;NK&gt;", text)
         self.assertNotIn("BO<NK>", text)
-        self.assertIn("Erros: 0 · Avisos: 1", text)
-        self.assertIn("No ar: 3 h 12 min", text)
-        self.assertIn("<b>SpiderBot · resumo</b>", text)
+        self.assertIn("<b>📂 Abertas</b>  ·  1", text)
+        self.assertIn("🛡 risco ok  ·  queda máx 0,9%", text)
+        self.assertIn("⚙️ online 5h12  ·  0 erros  ·  1 aviso", text)
+        pre = text.split("<pre>")[1].split("</pre>")[0].split("\n")
+        self.assertEqual(len(pre), 4)
+        signs = [row.find("+") if "+" in row else row.find("−") for row in pre[:3]]
+        self.assertEqual(len(set(signs)), 1)
+        self.assertIn("alvo", pre[0])
+        self.assertIn("trailing", pre[1])
+        self.assertIn("stop", pre[2])
+        self.assertIn("manual", pre[3])
+
+    def test_sem_operacao_omite_lista(self):
+        text = format_summary({
+            "period_start": datetime(2026, 12, 9, 0, 0, tzinfo=timezone.utc).timestamp(),
+            "period_end": datetime(2026, 12, 9, 1, 0, tzinfo=timezone.utc).timestamp(),
+            "pnl_period": 0,
+            "pnl_total": 0,
+            "equity": 100,
+            "initial": 100,
+            "drawdown_pct": 0,
+            "closed_trades": [],
+            "positions": [],
+            "errors": 0,
+            "warnings": 0,
+            "uptime_sec": 60,
+        })
+        self.assertIn("Nenhuma operação nesta hora", text)
+        self.assertIn("Nenhuma posição aberta", text)
+        self.assertIn("<i>resumo 00h–01h</i>", text)
+        self.assertNotIn("<pre>", text)
+        self.assertIn("<b>💰 $100,00</b>   <b>0,00%</b> total", text)
+
+    def test_lista_de_trades_corta_em_oito(self):
+        closed = [
+            {"symbol": f"T{i}", "pnl_usd": 1, "pnl_pct": 1, "reason": "take_profit"}
+            for i in range(10)
+        ]
+        text = format_summary({
+            "period_start": 0, "period_end": 3600,
+            "pnl_period": 10, "pnl_total": 10, "equity": 110, "initial": 100,
+            "drawdown_pct": 0, "closed_trades": closed, "positions": [],
+            "errors": 0, "warnings": 0, "uptime_sec": 0,
+        })
+        self.assertIn("+2 outras", text)
+        pre = text.split("<pre>")[1].split("</pre>")[0]
+        self.assertEqual(len(pre.split("\n")), 8)
 
     def test_compra_venda_e_trava(self):
-        buy = format_buy({"symbol": "BONK", "price": 0.00001234, "notional_usd": 5, "reason": "entrada"})
+        buy = format_buy({"symbol": "BONK", "price": 0.0000231, "notional_usd": 10, "reason": "entrada"})
         sell = format_sell({
-            "symbol": "BONK", "price": 0.00001, "notional_usd": 4.2,
-            "reason": "stop_loss", "pnl_usd": -0.8,
+            "symbol": "POPCAT", "price": 0.00001, "notional_usd": 9.8,
+            "reason": "stop_loss", "pnl_usd": -0.2,
         })
-        self.assertIn("Compra paper", buy)
-        self.assertIn("Motivo: entrada", buy)
-        self.assertIn("Tamanho: 5,00 US$", buy)
-        self.assertIn("Motivo: stop", sell)
-        self.assertIn("PnL: -0,80 US$", sell)
+        self.assertEqual(buy, "🟢 <b>Compra · BONK</b>\n$0,0000231 · $10,00 · simulado")
+        self.assertIn("🔴 <b>Venda · POPCAT</b>", sell)
+        self.assertIn("(stop)", sell)
+        self.assertIn("Resultado: −$0,20", sell)
+        self.assertLessEqual(buy.count("\n") + 1, 3)
+        self.assertLessEqual(sell.count("\n") + 1, 3)
         kill = format_kill("drawdown_maximo", 79, datetime(2026, 12, 8, 23, 56, tzinfo=timezone.utc).timestamp())
         self.assertIn("Trava de emergência", kill)
         self.assertIn("drawdown", kill)
@@ -214,8 +259,8 @@ class RunnerTests(unittest.TestCase):
         runner._apply_scan([(snap, None)], snap.ts)
         runner._close(runner.state.positions[snap.mint], snap.price * 0.8, snap.liquidity_usd, "stop_loss", snap.ts)
         note.flush()
-        self.assertTrue(any("Compra paper" in item for item in sent))
-        self.assertTrue(any("Motivo: stop" in item and "PnL:" in item for item in sent))
+        self.assertTrue(any(item.startswith("🟢 <b>Compra ·") for item in sent))
+        self.assertTrue(any("(stop)" in item and "Resultado:" in item for item in sent))
         runner.request_kill()
         note.flush()
         self.assertTrue(any("Trava de emergência" in item for item in sent))
@@ -239,9 +284,10 @@ class RunnerTests(unittest.TestCase):
         runner._maybe_summary(now)
         note.flush()
         self.assertEqual(len(sent), 1)
-        self.assertIn("Fechadas: 1", sent[0])
-        self.assertIn("Vitórias: 1", sent[0])
-        self.assertIn("Modo: paper", sent[0])
+        self.assertIn("SPIDERBOT", sent[0])
+        self.assertIn("1 ✅", sent[0])
+        self.assertIn("modo simulado", sent[0])
+        self.assertIn("alvo", sent[0])
 
 
 class _Market:

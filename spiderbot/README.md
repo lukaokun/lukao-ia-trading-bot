@@ -91,7 +91,7 @@ TELEGRAM_SUMMARY_INTERVAL_MINUTES=60
 TELEGRAM_TRADE_ALERTS=true
 ```
 
-O que chega no celular, em português, no fuso de Lisboa: aviso ao iniciar ou reiniciar, uma linha por compra e por venda (símbolo, preço, tamanho, motivo como stop, alvo ou trailing, e o PnL na venda), a trava de emergência e um resumo de hora em hora (operações do período, vitórias e derrotas, PnL, capital, drawdown, posições abertas, erros e tempo no ar). Se o processo cair com erro, ele tenta avisar antes de sair.
+O que chega no celular, em HTML, no fuso de Lisboa: aviso ao iniciar ou reiniciar, um aviso curto de compra ou venda (emoji, símbolo, preço, tamanho ou resultado e o motivo: alvo, stop, trailing ou manual) e um resumo compacto de hora em hora. O resumo mostra capital, variação total, resultado da hora, operações e posições em colunas, queda máxima e se a trava está ok. Sem operação ou sem posição, ele diz isso em vez de deixar a lista vazia. Se o processo cair com erro, ele tenta avisar antes de sair.
 
 ## Backtest
 

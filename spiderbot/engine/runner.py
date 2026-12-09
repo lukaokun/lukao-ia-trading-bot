@@ -335,26 +335,26 @@ class Runner:
         errors, warnings = (0, 0)
         if self.level_count is not None:
             errors, warnings = self.level_count.take()
-        opened = closed = wins = losses = 0
         pnl_period = 0.0
         pnl_total = 0.0
+        closed_trades = []
         start = telegram.period_start or now
         for trade in self.state.trades:
             pnl = trade.get("pnl_usd")
             if trade.get("side") == "sell" and pnl is not None:
                 pnl_total += float(pnl)
-            if float(trade.get("ts") or 0) < start:
+            if float(trade.get("ts") or 0) < start or trade.get("side") != "sell":
                 continue
-            if trade.get("side") == "buy":
-                opened += 1
-            elif trade.get("side") == "sell":
-                closed += 1
-                value = float(pnl or 0)
-                pnl_period += value
-                if value > 0:
-                    wins += 1
-                elif value < 0:
-                    losses += 1
+            value = float(pnl or 0)
+            proceeds = float(trade.get("notional_usd") or 0)
+            cost = proceeds - value
+            closed_trades.append({
+                "symbol": trade.get("symbol"),
+                "pnl_usd": value,
+                "pnl_pct": (value / cost * 100.0) if cost > 0 else 0.0,
+                "reason": trade.get("reason"),
+            })
+            pnl_period += value
         positions = []
         for pos in self.state.positions.values():
             mark = self.broker.mark_value(pos, pos.last_price, pos.liquidity_entry, self.settings)
@@ -370,10 +370,7 @@ class Runner:
         text = format_summary({
             "period_start": start,
             "period_end": now,
-            "opened": opened,
-            "closed": closed,
-            "wins": wins,
-            "losses": losses,
+            "closed_trades": closed_trades,
             "pnl_period": pnl_period,
             "pnl_total": pnl_total,
             "equity": self._equity_locked(),
@@ -382,6 +379,7 @@ class Runner:
             "positions": positions,
             "errors": errors,
             "warnings": warnings,
+            "kill": self.state.kill,
             "uptime_sec": max(0.0, now - self.booted_at),
         })
         telegram.mark_summary_sent(now)

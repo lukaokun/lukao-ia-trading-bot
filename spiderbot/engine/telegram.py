@@ -272,13 +272,29 @@ def esc(value) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def usd(value, signed=False) -> str:
+def _comma(number: float, digits: int) -> str:
+    return f"{abs(number):,.{digits}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def dollar(value, signed=False) -> str:
+    """$1.234,56 no padrão do resumo. Negativo usa o sinal −."""
     number = float(value)
-    sign = ""
-    if signed:
-        sign = "+" if number > 0 else ("-" if number < 0 else "")
-    body = f"{abs(number):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    return f"{sign}{body} US$"
+    body = _comma(number, 2)
+    if not signed or number == 0:
+        return f"${body}"
+    if number > 0:
+        return f"+${body}"
+    return f"−${body}"
+
+
+def pct(value, digits=1) -> str:
+    number = float(value)
+    text = _comma(number, digits)
+    if number > 0:
+        return f"+{text}%"
+    if number < 0:
+        return f"−{text}%"
+    return f"{text}%"
 
 
 def price(value) -> str:
@@ -300,10 +316,10 @@ def uptime_text(seconds: float) -> str:
     hours, rem = divmod(rem, 3600)
     minutes = rem // 60
     if days:
-        return f"{days} d {hours} h"
+        return f"{days}d{hours}h"
     if hours:
-        return f"{hours} h {minutes} min"
-    return f"{minutes} min"
+        return f"{hours}h{minutes:02d}"
+    return f"{minutes}min"
 
 
 def lisbon_datetime(epoch: float) -> datetime:
@@ -337,6 +353,14 @@ def lisbon_label(epoch: float) -> str:
     return local.strftime("%d/%m %H:%M")
 
 
+def period_label(start: float, end: float) -> str:
+    begin = lisbon_datetime(start)
+    finish = lisbon_datetime(end)
+    if begin.date() == finish.date():
+        return f"{begin.strftime('%d/%m')} · {begin.strftime('%H:%M')}–{finish.strftime('%H:%M')} (Lisboa)"
+    return f"{begin.strftime('%d/%m %H:%M')}–{finish.strftime('%d/%m %H:%M')} (Lisboa)"
+
+
 def reason_label(reason: str) -> str:
     labels = {
         "entrada": "entrada",
@@ -347,28 +371,46 @@ def reason_label(reason: str) -> str:
         "rug_liquidez": "liquidez",
         "drawdown_maximo": "trava de drawdown",
         "kill_switch": "trava",
-        "kill_switch_manual": "trava manual",
-        "manual": "trava manual",
+        "kill_switch_manual": "manual",
+        "manual": "manual",
         "fim_dados": "fim dos dados",
     }
     return labels.get(str(reason or ""), str(reason or "paper"))
 
 
+def trade_pnl_pct(trade: dict):
+    if trade.get("pnl_pct") is not None:
+        try:
+            return float(trade["pnl_pct"])
+        except (TypeError, ValueError):
+            return None
+    pnl = trade.get("pnl_usd")
+    if pnl is None:
+        return None
+    try:
+        proceeds = float(trade.get("notional_usd") or 0)
+        cost = proceeds - float(pnl)
+    except (TypeError, ValueError):
+        return None
+    if cost <= 0:
+        return None
+    return float(pnl) / cost * 100.0
+
+
 def format_startup(restarted: bool, equity: float, initial: float, now: float) -> str:
     title = "SpiderBot reiniciou" if restarted else "SpiderBot iniciado"
-    lines = [f"<b>{title}</b>", "Modo: paper"]
+    lines = [f"🕷 <b>{title}</b>", f"💰 {dollar(equity)} · modo simulado"]
     if restarted and abs(float(equity) - float(initial)) >= 0.005:
-        lines.append(f"Capital: {usd(equity)} (início {usd(initial)})")
-    else:
-        lines.append(f"Capital: {usd(equity)}")
-    lines.append(f"{lisbon_label(now)} (Lisboa)")
+        change = (float(equity) / float(initial) - 1.0) * 100.0 if float(initial) else 0.0
+        lines[1] = f"💰 {dollar(equity)} <code>{pct(change, 2)}</code> · modo simulado"
+    lines.append(lisbon_label(now) + " (Lisboa)")
     return "\n".join(lines)
 
 
 def format_crash(error_type: str) -> str:
     safe = esc(error_type or "erro")[:40]
     return "\n".join([
-        "<b>SpiderBot parou com erro</b>",
+        "⚠️ <b>SpiderBot parou com erro</b>",
         f"Tipo: {safe}",
         "O processo pode reiniciar sozinho.",
     ])
@@ -376,62 +418,129 @@ def format_crash(error_type: str) -> str:
 
 def format_kill(reason: str, equity: float, now: float) -> str:
     return "\n".join([
-        "<b>Trava de emergência</b>",
+        "🛑 <b>Trava de emergência</b>",
         f"Motivo: {esc(reason_label(reason))}",
-        f"Capital: {usd(equity)}",
+        f"💰 {dollar(equity)}",
         "Novas entradas bloqueadas.",
-        f"{lisbon_label(now)} (Lisboa)",
+        lisbon_label(now) + " (Lisboa)",
     ])
 
 
 def format_buy(trade: dict) -> str:
     symbol = esc(trade.get("symbol") or "?")
     return "\n".join([
-        f"<b>Compra paper</b> · {symbol}",
-        f"Preço: {price(trade.get('price') or 0)}",
-        f"Tamanho: {usd(trade.get('notional_usd') or 0)}",
-        f"Motivo: {esc(reason_label(trade.get('reason') or 'entrada'))}",
+        f"🟢 <b>Compra · {symbol}</b>",
+        f"{dollar_price(trade.get('price') or 0)} · {dollar(trade.get('notional_usd') or 0)} · simulado",
     ])
 
 
 def format_sell(trade: dict) -> str:
     symbol = esc(trade.get("symbol") or "?")
     pnl = trade.get("pnl_usd")
-    lines = [
-        f"<b>Venda paper</b> · {symbol}",
-        f"Preço: {price(trade.get('price') or 0)}",
-        f"Tamanho: {usd(trade.get('notional_usd') or 0)}",
-        f"Motivo: {esc(reason_label(trade.get('reason') or ''))}",
-    ]
+    win = pnl is not None and float(pnl) > 0
+    mark = "🟢" if win else "🔴"
+    change = trade_pnl_pct(trade)
+    reason = esc(reason_label(trade.get("reason") or ""))
+    head = f"{mark} <b>Venda · {symbol}</b>"
+    if change is not None:
+        head += f" {pct(change, 1)} ({reason})"
+    elif reason:
+        head += f" ({reason})"
+    lines = [head]
     if pnl is not None:
-        lines.append(f"PnL: {usd(pnl, signed=True)}")
+        lines.append(f"Resultado: {dollar(pnl, signed=True)}")
     return "\n".join(lines)
 
 
+def dollar_price(value) -> str:
+    return f"${price(value)}"
+
+
+_SYM_W = 8
+_PCT_W = 7
+
+
+def _hour_span(start: float, end: float) -> str:
+    begin = lisbon_datetime(start)
+    finish = lisbon_datetime(end)
+    return f"{begin.strftime('%H')}h–{finish.strftime('%H')}h"
+
+
+def _pad(raw: str, width: int) -> str:
+    text = str(raw or "?")
+    if len(text) > width:
+        text = text[:width]
+    return esc(text) + (" " * (width - len(text)))
+
+
+def _pre_line(symbol: str, percent: str, reason: str = "") -> str:
+    left = _pad(symbol, _SYM_W)
+    mid = percent + (" " * max(0, _PCT_W - len(percent)))
+    if reason:
+        return f"{left} {mid} {esc(reason)}"
+    return f"{left} {mid}".rstrip()
+
+
 def format_summary(data: dict) -> str:
-    start = lisbon_label(data["period_start"])
-    end = lisbon_label(data["period_end"])
+    initial = float(data.get("initial") or 0)
+    equity = float(data.get("equity") or 0)
+    change = (equity / initial - 1.0) * 100.0 if initial else 0.0
+    mark = "🟢" if change > 0 else ("🔴" if change < 0 else "")
+    total = f"{mark} <b>{pct(change, 2)}</b> total".strip()
     lines = [
-        "<b>SpiderBot · resumo</b>",
-        "Modo: paper",
-        f"Período: {start} – {end} (Lisboa)",
-        f"Abertas: {int(data['opened'])} · Fechadas: {int(data['closed'])}",
-        f"Vitórias: {int(data['wins'])} · Derrotas: {int(data['losses'])}",
-        f"PnL do período: {usd(data['pnl_period'], signed=True)}",
-        f"PnL realizado total: {usd(data['pnl_total'], signed=True)}",
-        f"Capital: {usd(data['equity'])} / início {usd(data['initial'])}",
-        f"Drawdown: {float(data['drawdown_pct']):.1f}%".replace(".", ","),
+        f"🕷 <b>SPIDERBOT</b>  ·  <i>resumo {_hour_span(data['period_start'], data['period_end'])}</i>",
+        "<i>modo simulado</i>",
+        "",
+        f"<b>💰 {dollar(equity)}</b>   {total}",
+        f"<i>nesta hora:</i> <b>{dollar(data.get('pnl_period') or 0, signed=True)}</b>",
+        "",
     ]
-    positions = list(data.get("positions") or [])
-    if not positions:
-        lines.append("Posições: nenhuma")
+    closed = list(data.get("closed_trades") or [])
+    if not closed:
+        lines.append("<b>🔄 Operações</b>")
+        lines.append("Nenhuma operação nesta hora")
     else:
-        lines.append("Posições:")
-        for pos in positions[:5]:
-            lines.append(
-                f"• {esc(pos['symbol'])} entrada {price(pos['entry'])} "
-                f"agora {price(pos['last'])} ({usd(pos['pnl_usd'], signed=True)})"
-            )
-    lines.append(f"Erros: {int(data['errors'])} · Avisos: {int(data['warnings'])}")
-    lines.append(f"No ar: {uptime_text(data['uptime_sec'])}")
+        wins = sum(1 for item in closed if float(item.get("pnl_usd") or 0) > 0)
+        losses = sum(1 for item in closed if float(item.get("pnl_usd") or 0) < 0)
+        decided = wins + losses
+        rate = f"{round(100.0 * wins / decided)}%" if decided else "—"
+        lines.append(f"<b>🔄 Operações</b>  ·  {wins} ✅  {losses} ❌  ·  {rate}")
+        shown = closed[:8]
+        rows = [
+            _pre_line(item.get("symbol") or "?", pct(item.get("pnl_pct") or 0, 1), reason_label(item.get("reason") or ""))
+            for item in shown
+        ]
+        lines.append("<pre>" + "\n".join(rows) + "</pre>")
+        extra = len(closed) - len(shown)
+        if extra > 0:
+            lines.append(f"+{extra} outras")
+    positions = list(data.get("positions") or [])
+    lines.append("")
+    if not positions:
+        lines.append("<b>📂 Abertas</b>")
+        lines.append("Nenhuma posição aberta")
+    else:
+        lines.append(f"<b>📂 Abertas</b>  ·  {len(positions)}")
+        shown = positions[:8]
+        rows = [
+            _pre_line(pos.get("symbol") or "?", pct(pos.get("pnl_pct") or 0, 1))
+            for pos in shown
+        ]
+        lines.append("<pre>" + "\n".join(rows) + "</pre>")
+        extra = len(positions) - len(shown)
+        if extra > 0:
+            lines.append(f"+{extra} outras")
+    errors = int(data.get("errors") or 0)
+    warnings = int(data.get("warnings") or 0)
+    erro = "erro" if errors == 1 else "erros"
+    footer = f"⚙️ online {uptime_text(data.get('uptime_sec') or 0)}  ·  {errors} {erro}"
+    if warnings:
+        aviso = "aviso" if warnings == 1 else "avisos"
+        footer += f"  ·  {warnings} {aviso}"
+    risk = "⛔ trava ativada" if data.get("kill") else "risco ok"
+    drop = pct(data.get("drawdown_pct") or 0, 1).lstrip("+")
+    lines.extend([
+        f"🛡 {risk}  ·  queda máx {drop}",
+        footer,
+    ])
     return "\n".join(lines)
