@@ -301,7 +301,7 @@ class Runner:
                 "take_profit_pct": self.settings.take_profit_pct,
             },
             "positions": positions,
-            "signals": list(reversed(self.state.signals[-15:])),
+            "signals": list(reversed(self.state.signals[-36:])),
             "trades": list(reversed(self.state.trades[-20:])),
             "equity": self.state.equity[-300:],
             "chart": {"symbol": symbol, "mint": focus or "", "points": points[-240:], "markers": markers[-30:]},
