@@ -307,7 +307,7 @@ class Runner:
                     "book": book.get("name") or "",
                 })
         sales = []
-        for trade in self.state.trades[-12:]:
+        for trade in self.state.trades[-14:]:
             pct = None
             if trade.get("side") == "sell" and isinstance(trade.get("pnl_usd"), (int, float)):
                 proceeds = float(trade.get("notional_usd") or 0)
@@ -444,6 +444,7 @@ class Runner:
             "risk": {
                 "stop_loss_pct": self.settings.stop_loss_pct,
                 "take_profit_pct": self.settings.take_profit_pct,
+                "max_positions": self.settings.max_positions,
             },
         }
 

@@ -342,6 +342,7 @@ class ConfigAndPanelTests(unittest.TestCase):
         html = (Path(__file__).resolve().parent / "engine" / "dashboard.html").read_text(encoding="utf-8")
         for name in ("Scanner", "Analista", "Executor", "Risco", "Laboratório", "SIMULAÇÃO (PAPER)", "/api/estado"):
             self.assertIn(name, html)
+        self.assertIn("fonts.googleapis", html)
+        self.assertIn("ui-monospace", html)
         self.assertNotIn("three", html.lower())
         self.assertLess(len(html.encode("utf-8")), 100_000)
-        self.assertNotIn("fonts.googleapis", html)
